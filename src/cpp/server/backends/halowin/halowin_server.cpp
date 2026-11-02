@@ -306,14 +306,16 @@ std::vector<ModelInfo> halowin_discover_models() {
 InstallParams HalowinServer::get_install_params(const std::string& /*backend*/,
                                                 const std::string& version) {
     InstallParams params;
-    params.repo = "IIIIIllllIIIIIlllll/gfx1151-engine";
+    // The upstream repo was renamed gfx1151-engine -> Qwenox; GitHub redirects
+    // the old name, but the asset names did not change with the rename.
+    params.repo = "IIIIIllllIIIIIlllll/Qwenox";
     // Upstream renamed the Windows asset twice:
     //   v0.0.1..v0.0.3  release-windows.zip
     //   v0.0.4..v0.0.7  releases-windows.zip
     //   v0.0.8          qwenox-v0.0.8-windows.zip
-    //   v0.0.9+         qwenox-0.0.9-win64.zip (tag without the leading "v")
+    //   v0.0.9+         qwenox-<version>-win64.zip (tag without the leading "v")
     // Parse the naming rules instead of pinning a single name so a version bump
-    // only has to touch backend_versions.json.
+    // only has to change the version passed in.
     if (compare_version(version, "v0.0.9") >= 0) {
         params.filename = "qwenox-" + version.substr(version.front() == 'v' ? 1 : 0) + "-win64.zip";
     } else if (compare_version(version, "v0.0.8") >= 0) {

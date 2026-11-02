@@ -1,6 +1,6 @@
 # HaloWin 引擎（gfx1151-engine）
 
-HaloWin 是 [gfx1151-engine](https://github.com/IIIIIllllIIIIIlllll/gfx1151-engine) 的接入层：一个面向
+HaloWin 是 [Qwenox](https://github.com/IIIIIllllIIIIIlllll/Qwenox)（原名 `gfx1151-engine`）的接入层：一个面向
 **AMD Strix Halo（gfx1151）** 的大 MoE 本地推理引擎，目标模型是 **Qwen3.8-Flash-Next（qwen4exp 架构）**
 及同结构微调。
 
@@ -8,7 +8,7 @@ HaloWin 是 [gfx1151-engine](https://github.com/IIIIIllllIIIIIlllll/gfx1151-engi
 同一个 GGUF 模型条目可以在 `llama.cpp / gufo / halowin` 之间切换。
 
 引擎本体是两个进程（v0.0.7 起上游把 `gdec` 改名为 `qwenox`，v0.0.9 起发行资产改名为
-`qwenox-<version>-win64.zip`）：
+`qwenox-<version>-win64.zip`；仓库在 v0.1.0 前后改名为 **Qwenox**，旧地址会重定向）：
 
 - `qwenox-engine-win.exe` —— 引擎，权重常驻内存、GPU kernel 直读；
 - `qwenox-win.exe` —— OpenAI 兼容 HTTP 前端（GUI 程序；本后端用 `--console` + 管道输出无窗口运行），
@@ -28,7 +28,8 @@ Lemonade 负责拉起两者、探活、按模型路由与清理（数据流：`l
 
 1. **拿到引擎**（二选一）
    - **自编译**：`gfx1151-engine` 仓库编出的 `build\` 目录（含 `qwenox-engine-win.exe` / `qwenox-win.exe`
-     与运行库 DLL）；
+     与运行库 DLL）。v0.1.0 起 API 前端静态链接 libwebp（支持 WebP 图片输入），编译需要
+     本机有 CMake + Ninja，产物缓存在 `build\deps\`；
    - **上游发行**：GitHub Release 的 `qwenox-<version>-win64.zip`，解压到任意目录
      （例如 `<cache>\bin\halowin\win\`）。
 2. **注册到 `config.json`**（`path` 指向 **API 前端** `qwenox-win.exe`；`qwenox-engine-win.exe`
