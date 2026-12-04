@@ -13,8 +13,16 @@ type SearchResult = {
   downloads?: number;
 };
 
-type Variant = { name: string; primary_file?: string; files?: string[]; size_bytes?: number };
-type VariantsResponse = { suggested_name?: string; recipe?: string; variants?: Variant[]; error?: string };
+type Variant = { name: string; primary_file?: string; files?: string[]; size_bytes?: number; draft_file?: string };
+type VariantsResponse = {
+  suggested_name?: string;
+  recipe?: string;
+  variants?: Variant[];
+  mmproj_files?: string[];
+  draft_files?: string[];
+  suggested_labels?: string[];
+  error?: string;
+};
 
 const gb = (n?: number) => (n && n > 0 ? `${(n / 1e9).toFixed(2)} GB` : "—");
 
@@ -68,9 +76,26 @@ export default function ModelDownload({ onPulled }: { onPulled?: () => void }) {
     // This is a model *registration* (it carries recipe/checkpoint), and the
     // server requires registered definitions to live under the user.* namespace.
     const name = rawName.startsWith("user.") ? rawName : `user.${rawName}`;
+    // The download engine only fetches the files listed in the registration's
+    // checkpoints. Include the multimodal projector and the matching MTP/DFlash
+    // draft so a single click gets a complete model, not just the main GGUF.
+    const checkpoints: Record<string, string> = { main: `${repo}:${variantName}` };
+    const mmproj = variants?.mmproj_files?.[0];
+    if (mmproj) checkpoints.mmproj = `${repo}:${mmproj}`;
+    const selectedVariant = variants?.variants?.find((v) => v.name === variantName);
+    const draft = selectedVariant?.draft_file
+      || (variants?.draft_files?.length === 1 ? variants.draft_files[0] : undefined);
+    if (draft) checkpoints.draft = `${repo}:${draft}`;
     setPulling(`${repo}:${variantName}`);
     try {
-      await api.pull({ model: name, checkpoint: `${repo}:${variantName}`, source, recipe: variants?.recipe || "llamacpp" });
+      await api.pull({
+        model: name,
+        checkpoint: checkpoints.main,
+        checkpoints,
+        source,
+        recipe: variants?.recipe || "llamacpp",
+        ...(variants?.suggested_labels?.length ? { labels: variants.suggested_labels } : {}),
+      });
       notify(t("download.pulled"));
     } catch (e) {
       setError(String(e));
