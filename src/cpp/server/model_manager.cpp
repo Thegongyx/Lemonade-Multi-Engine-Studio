@@ -2974,17 +2974,19 @@ static std::string describe_registration_conflict(const ModelInfo& existing,
         }
     };
 
-    std::string requested_main;
     if (requested.contains("checkpoints") && requested["checkpoints"].is_object()) {
-        requested_main = requested["checkpoints"].value("main", std::string());
         for (const auto& [role, value] : requested["checkpoints"].items()) {
             if (!value.is_string()) continue;
-            add_diff("checkpoint[" + role + "]",
-                     existing.checkpoint(role),
-                     value.get<std::string>());
+            const std::string requested_value = value.get<std::string>();
+            if (requested_value.empty()) continue;
+            // Auxiliary checkpoints (mmproj/draft) are attachments, not the
+            // model identity: allow adding or updating them for the same main
+            // model. Only a changed main checkpoint is a different model.
+            if (role != "main") continue;
+            add_diff("checkpoint[main]", existing.checkpoint(role), requested_value);
         }
     } else {
-        requested_main = requested.value("checkpoint", std::string());
+        const std::string requested_main = requested.value("checkpoint", std::string());
         add_diff("checkpoint", existing.checkpoint(), requested_main);
     }
 
@@ -2993,16 +2995,6 @@ static std::string describe_registration_conflict(const ModelInfo& existing,
 
     const std::string requested_source = requested_registry_source(requested);
     add_diff("source", effective_registry_source(existing), requested_source);
-
-    const std::string requested_mmproj = requested.value("mmproj", std::string());
-    if (!requested_mmproj.empty()) {
-        const std::string main_for_mmproj = requested_main.empty()
-            ? existing.checkpoint()
-            : requested_main;
-        add_diff("mmproj",
-                 existing.checkpoint("mmproj"),
-                 legacy_mmproj_to_checkpoint(main_for_mmproj, requested_mmproj));
-    }
 
     return join_conflict_parts(diffs);
 }
