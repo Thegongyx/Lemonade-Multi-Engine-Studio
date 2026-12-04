@@ -64,7 +64,10 @@ export default function ModelDownload({ onPulled }: { onPulled?: () => void }) {
   };
 
   const doPull = async (repo: string, variantName: string) => {
-    const name = variants?.suggested_name || repo.split("/").pop() || repo;
+    const rawName = variants?.suggested_name || repo.split("/").pop() || repo;
+    // This is a model *registration* (it carries recipe/checkpoint), and the
+    // server requires registered definitions to live under the user.* namespace.
+    const name = rawName.startsWith("user.") ? rawName : `user.${rawName}`;
     setPulling(`${repo}:${variantName}`);
     try {
       await api.pull({ model: name, checkpoint: `${repo}:${variantName}`, source, recipe: variants?.recipe || "llamacpp" });
