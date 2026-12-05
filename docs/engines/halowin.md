@@ -105,6 +105,8 @@ GGUF 条目沿用 llama.cpp 的检查点名即可（`main` / `draft` / `mmproj`�
 | `halowin_moe_a4` | `""`（=3） | prefill 4-bit MoE 激活 → `QWENOX_MOE_A4`；`3` = gate/up + down 全开，`0` = 关闭。只影响 prefill（decode 不变），精度代价 prompt KLD +0.015~0.035 |
 | `halowin_mtp_gamma` | `""` | MTP 草拟长度 1–8 → `QWENOX_SPEC_GAMMA`；**留空 = 上游默认 auto**（greedy 4、采样 3–7） |
 | `halowin_parallel` | `""` | 并发槽位 1–8 → `QWENOX_PARALLEL`；留空/`1` = 单路，每多一路约 +0.12 GiB |
+| `halowin_kv_type` | `q8` | KV 编码 → `QWENOX_KV_TYPE`（`q8` / `bf16` / `fp16` / `fp32`）。`q8` 约是 bf16 的三分之一字节，prompt KLD 略高（512/8K/32K 约 0.017 vs 0.016） |
+| `halowin_kv_pool_tokens` | 槽位数 × `ctx_size` | KV 页池 token 数 → `QWENOX_KV_POOL_TOKENS`；留空时按槽位数自动放大，使每个槽位都能用满上下文 |
 | `ctx_size` | — | → `--maxctx`（上下文），引擎按此预留会话状态 |
 
 ## 使用

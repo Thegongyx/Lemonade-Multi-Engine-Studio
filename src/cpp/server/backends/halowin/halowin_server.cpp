@@ -534,7 +534,7 @@ void HalowinServer::load(const std::string& model_name,
         utils::path_to_utf8(utils::path_from_utf8(api_path).parent_path());
 
     std::vector<std::pair<std::string, std::string>> env = {
-        {"QWENOX_QSA_KV_BF16", "1"}, {"QWENOX_QSA_WMMA", "1"}, {"QWENOX_QSA_WMMA_BTV", "1"},
+        {"QWENOX_QSA_WMMA", "1"}, {"QWENOX_QSA_WMMA_BTV", "1"},
         {"QWENOX_MOE_LT", "1"}, {"QWENOX_MOE_LT_BF16", "1"}, {"QWENOX_GR_BF16", "1"},
         {"QWENOX_GDN_STREAM", "1"}, {"QWENOX_GDN_WAVE", "1"}, {"QWENOX_NOWARMUP", "1"},
         {"QWENOX_GEMM_WMMA", "1"}, {"QWENOX_GDN_FUSED", "1"},
@@ -543,6 +543,30 @@ void HalowinServer::load(const std::string& model_name,
         {"QWENOX_KVSNAP_MAX_GB", "20"}, {"QWENOX_RCKPT_MAX", "8"},
         {"QWENOX_KV_PAGED", "1"},
     };
+    // KV encoding: upstream service.conf ships q8 (INT8 keys/values with FP16
+    // per-row scales, ~1/3 the bytes of bf16); the engine binary itself still
+    // defaults to bf16 when QWENOX_KV_TYPE is unset, and we spawn the engine
+    // directly, so pass it explicitly. bf16/fp16/fp32/q8 are accepted.
+    const std::string kv_type = option_string(options, "halowin_kv_type");
+    env.push_back({"QWENOX_KV_TYPE", kv_type.empty() ? "q8" : kv_type});
+
+    // Page pool: the engine defaults to exactly one max-context sequence, so two
+    // concurrent slots would fight over it. Give every slot a full window.
+    const std::string pool_tokens = option_string(options, "halowin_kv_pool_tokens");
+    if (!pool_tokens.empty()) {
+        env.push_back({"QWENOX_KV_POOL_TOKENS", pool_tokens});
+    } else {
+        const std::string parallel_hint = option_string(options, "halowin_parallel");
+        long long slots = 1;
+        try {
+            if (!parallel_hint.empty()) slots = std::stoll(parallel_hint);
+        } catch (...) {
+            slots = 1;
+        }
+        if (slots < 1) slots = 1;
+        if (slots > 8) slots = 8;
+        env.push_back({"QWENOX_KV_POOL_TOKENS", std::to_string(slots * ctx_size)});
+    }
     // Prefill 4-bit MoE (W4A4 iu4): upstream ships MOE_A4=3 (gate/up + down) in
     // the release service.conf, but the engine is spawned directly here, so
     // nothing would turn it on. 3 is the upstream production default; 0 restores
