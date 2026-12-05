@@ -10,17 +10,20 @@ export type LogLine = {
 
 function wsUrl(): string {
   const base = (localStorage.getItem("serverBaseUrl") || "").trim();
+  // Browsers cannot set an Authorization header on a WebSocket handshake, so the
+  // key travels as the api_key query argument the server already accepts.
+  const key = encodeURIComponent(localStorage.getItem("apiKey") || "lemonade");
   if (base) {
     try {
       const u = new URL(base);
       const proto = u.protocol === "https:" ? "wss:" : "ws:";
-      return `${proto}//${u.host}/logs/stream`;
+      return `${proto}//${u.host}/logs/stream?api_key=${key}`;
     } catch {
       /* fall through to same-origin */
     }
   }
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${location.host}/logs/stream`;
+  return `${proto}//${location.host}/logs/stream?api_key=${key}`;
 }
 
 // Streams log lines over the server's `/logs/stream` WebSocket. Reconnects with

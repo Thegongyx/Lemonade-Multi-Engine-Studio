@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Save, Wand2, FileText, Wrench, RotateCcw } from "lucide-react";
 import { api, type EngineInfo, type EngineParam } from "../api";
@@ -28,15 +28,22 @@ export default function ModelConfigModal({
   // (e.g. halowin) tag their entries so the picker can tell them apart.
   const engineRecipe = (e: EngineInfo) => e.recipe || "llamacpp";
   const compatible = (e: EngineInfo) => engineRecipe(e) === effectiveRecipe;
-  const [engine, setEngine] = useState("");
   // An engine can drive a different program through the same recipe (a "gufo"
   // driver runs gufo instead of llama-server, "halowin" runs the qwenox stack);
   // its arguments live in that driver's namespace, not in llamacpp_args.
+  const argsKeyFor = (id: string) => {
+    const driver = engines.find((e) => e.id === id)?.driver || "llamacpp";
+    return driver === "gufo" ? "gufo_args"
+      : driver === "halowin" ? "halowin_engine_args"
+      : isLlama ? "llamacpp_args"
+      : `${effectiveRecipe}_args`;
+  };
+  const [engine, setEngine] = useState("");
+  // Effective options as loaded, so switching engines can fill the matching
+  // per-driver argument box without re-running the load effect.
+  const effRef = useRef<Record<string, unknown>>({});
   const selectedDriver = engines.find((e) => e.id === engine)?.driver || "llamacpp";
-  const argsKey = selectedDriver === "gufo" ? "gufo_args"
-    : selectedDriver === "halowin" ? "halowin_engine_args"
-    : isLlama ? "llamacpp_args"
-    : `${effectiveRecipe}_args`;
+  const argsKey = argsKeyFor(engine);
   const [mode, setMode] = useState<"text" | "builder">("text");
   const [argsText, setArgsText] = useState("");
   const [envText, setEnvText] = useState("");
@@ -72,6 +79,7 @@ export default function ModelConfigModal({
         const eff = r.effective ?? r.saved ?? {};
         const saved = r.saved ?? {};
         const dflt = r.defaults ?? {};
+        effRef.current = eff;
         let eng = String(eff.llamacpp_engine ?? "");
         // Only this recipe's engines are offered: an engine registered under
         // another recipe cannot be driven by this model entry, so a stale value
@@ -87,7 +95,7 @@ export default function ModelConfigModal({
         }
         const savedEnv = String(eff.llamacpp_env ?? "");
         setEngine(eng);
-        setArgsText(String(eff[argsKey] ?? ""));
+        setArgsText(String(eff[argsKeyFor(eng)] ?? ""));
         // A saved env is the user's own value; otherwise prefill the engine's defaults.
         if (savedEnv.trim() !== "") {
           setEnvText(savedEnv);
@@ -123,7 +131,7 @@ export default function ModelConfigModal({
         });
       })
       .catch(() => {});
-  }, [modelId, argsKey, effectiveRecipe, isLlama, engines]);
+  }, [modelId, effectiveRecipe, isLlama, engines]);
 
   const finalArgs = useMemo(() => {
     if (mode === "text") return argsText.trim();
@@ -252,8 +260,10 @@ export default function ModelConfigModal({
             <select
               value={engine}
               onChange={(e) => {
-                setEngine(e.target.value);
-                if (!envDirty) setEnvText(defaultEnvFor(e.target.value));
+                const chosen = e.target.value;
+                setEngine(chosen);
+                setArgsText(String(effRef.current[argsKeyFor(chosen)] ?? ""));
+                if (!envDirty) setEnvText(defaultEnvFor(chosen));
               }}
             >
               <option value="">—</option>
@@ -280,7 +290,11 @@ export default function ModelConfigModal({
 
           {mode === "text" && (
             <label className="field">
-              <span>{t("models.argsText")}</span>
+              <span>
+                {selectedDriver === "gufo" ? t("models.argsTextGufo")
+                  : selectedDriver === "halowin" ? t("models.argsTextHalowin")
+                  : t("models.argsText")}
+              </span>
               <textarea
                 value={argsText}
                 onChange={(e) => setArgsText(e.target.value)}
