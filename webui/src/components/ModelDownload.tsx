@@ -38,6 +38,27 @@ export default function ModelDownload({ onPulled }: { onPulled?: () => void }) {
   const [variants, setVariants] = useState<VariantsResponse | null>(null);
   const [variantsLoading, setVariantsLoading] = useState(false);
   const [pulling, setPulling] = useState<string | null>(null);
+  // Per-variant registration names, keyed "<repo>:<variant>". Prefilled with a
+  // variant-aware default so two quantizations of one repo cannot collide under
+  // the same name; the user can still override any of them before pulling.
+  const [names, setNames] = useState<Record<string, string>>({});
+
+  const variantSlug = (name: string) =>
+    name
+      .replace(/\.gguf$/i, "")
+      .replace(/[^\w.\-]+/g, "-")
+      .replace(/^[-.]+|[-.]+$/g, "");
+
+  const deriveName = (repo: string, variant: string) => {
+    const base = (variants?.suggested_name || repo.split("/").pop() || repo).replace(/^user\./, "");
+    const slug = variantSlug(variant);
+    const bare =
+      slug && !base.toLowerCase().endsWith(slug.toLowerCase()) ? `${base}-${slug}` : base;
+    return `user.${bare}`;
+  };
+
+  const nameFor = (repo: string, variant: string) =>
+    names[`${repo}:${variant}`] ?? deriveName(repo, variant);
 
   const notify = (m: string) => {
     setToast(m);
@@ -71,11 +92,11 @@ export default function ModelDownload({ onPulled }: { onPulled?: () => void }) {
       .finally(() => setVariantsLoading(false));
   };
 
-  const doPull = async (repo: string, variantName: string) => {
-    const rawName = variants?.suggested_name || repo.split("/").pop() || repo;
+  const doPull = async (repo: string, variantName: string, requestedName: string) => {
     // This is a model *registration* (it carries recipe/checkpoint), and the
     // server requires registered definitions to live under the user.* namespace.
-    const name = rawName.startsWith("user.") ? rawName : `user.${rawName}`;
+    const trimmed = requestedName.trim();
+    const name = trimmed.startsWith("user.") ? trimmed : `user.${trimmed}`;
     // The download engine only fetches the files listed in the registration's
     // checkpoints. Include the multimodal projector and the matching MTP/DFlash
     // draft so a single click gets a complete model, not just the main GGUF.
@@ -164,6 +185,7 @@ export default function ModelDownload({ onPulled }: { onPulled?: () => void }) {
                                 <th>{t("download.variant")}</th>
                                 <th>File</th>
                                 <th>{t("download.size")}</th>
+                                <th>{t("download.modelName")}</th>
                                 <th style={{ width: 110 }} />
                               </tr>
                             </thead>
@@ -177,11 +199,21 @@ export default function ModelDownload({ onPulled }: { onPulled?: () => void }) {
                                     </span>
                                   </td>
                                   <td className="mono">{gb(v.size_bytes)}</td>
+                                  <td>
+                                    <input
+                                      value={nameFor(repo, v.name)}
+                                      title={t("download.modelNameHint")}
+                                      onChange={(e) =>
+                                        setNames({ ...names, [`${repo}:${v.name}`]: e.target.value })
+                                      }
+                                      style={{ minWidth: 240 }}
+                                    />
+                                  </td>
                                   <td className="col-actions">
                                     <button
                                       className="btn sm primary"
-                                      disabled={pulling === `${repo}:${v.name}`}
-                                      onClick={() => doPull(repo, v.name)}
+                                      disabled={pulling === `${repo}:${v.name}` || !nameFor(repo, v.name).trim()}
+                                      onClick={() => doPull(repo, v.name, nameFor(repo, v.name))}
                                     >
                                       <DownloadCloud size={14} /> {t("download.pull")}
                                     </button>

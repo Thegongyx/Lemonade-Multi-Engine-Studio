@@ -8,9 +8,41 @@ import { useLogStream } from "../utils/logStream";
 type Msg = {
   role: "user" | "assistant";
   content: string;
+  reasoning?: string;
   model?: string;
   stats?: ModelTelemetry;
 };
+
+// Backends report thinking either in the OpenAI extension field
+// (message/delta `reasoning_content`, which gufo uses) or inline as a
+// <think>…</think> block in the content (llama.cpp-style templates). Accept
+// both; an unterminated block still streams as thinking while it arrives.
+function splitThinking(content: string, reasoning?: string): { reasoning: string; content: string } {
+  if (reasoning && reasoning.trim()) return { reasoning, content };
+  const closed = /^\s*<think(?:ing)?>([\s\S]*?)<\/think(?:ing)?>\s*/i.exec(content);
+  if (closed) return { reasoning: closed[1], content: content.slice(closed[0].length) };
+  const open = /^\s*<think(?:ing)?>([\s\S]*)$/i.exec(content);
+  if (open) return { reasoning: open[1], content: "" };
+  return { reasoning: "", content };
+}
+
+function ThinkingBlock({ text, live }: { text: string; live: boolean }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(true);
+  // Expanded while the answer is being produced, collapsed once it is done, so
+  // the answer is what stays on screen.
+  useEffect(() => setOpen(live), [live]);
+  return (
+    <div className={`thinking${open ? " open" : ""}`}>
+      <button type="button" className="thinking-head" onClick={() => setOpen((v) => !v)}>
+        <span className="thinking-caret">{open ? "▾" : "▸"}</span>
+        <span>{live ? t("chat.thinkingLive") : t("chat.thinking")}</span>
+        <span className="thinking-meta">{text.length} {t("chat.thinkingChars")}</span>
+      </button>
+      {open && <div className="thinking-body">{text}</div>}
+    </div>
+  );
+}
 
 const apiKey = () => localStorage.getItem("apiKey") || "lemonade";
 
@@ -174,6 +206,7 @@ export default function ChatPage() {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let assistant = "";
+      let thinking = "";
       let buf = "";
       const handleLine = (line: string) => {
         const trimmed = line.trim();
@@ -182,11 +215,20 @@ export default function ChatPage() {
         if (!data || data === "[DONE]") return;
         try {
           const j = JSON.parse(data);
-          const delta = j.choices?.[0]?.delta?.content || "";
-          if (delta) {
-            assistant += delta;
-            setMessages([...history, { role: "assistant", content: assistant, model: sentModel }]);
-          }
+          const choice = j.choices?.[0] || {};
+          const delta = choice.delta || choice.message || {};
+          // gufo: thinking arrives as delta.reasoning_content; llama.cpp
+          // templates may put it in the content stream instead.
+          const think = typeof delta.reasoning_content === "string" ? delta.reasoning_content
+            : typeof delta.reasoning === "string" ? delta.reasoning : "";
+          const content = typeof delta.content === "string" ? delta.content : "";
+          if (!think && !content) return;
+          thinking += think;
+          assistant += content;
+          setMessages([
+            ...history,
+            { role: "assistant", content: assistant, reasoning: thinking, model: sentModel },
+          ]);
         } catch {
           /* ignore partial */
         }
@@ -369,19 +411,28 @@ export default function ChatPage() {
         <div className="card chat-main">
           <div className="chat-msgs" ref={chatBox}>
             {messages.length === 0 && <div className="hint">{t("chat.empty")}</div>}
-            {messages.map((m, i) => (
-              <div key={i} className={`chat-msg ${m.role}`}>
-                <div className="chat-role">{m.role === "user" ? t("chat.you") : m.model || model}</div>
-                <div className="chat-text">
-                  {m.role === "assistant" && m.content ? (
-                    <MarkdownContent content={m.content} />
-                  ) : (
-                    m.content || (streaming ? "…" : "")
-                  )}
+            {messages.map((m, i) => {
+              const isLast = i === messages.length - 1;
+              const split = m.role === "assistant"
+                ? splitThinking(m.content, m.reasoning)
+                : { reasoning: "", content: m.content };
+              return (
+                <div key={i} className={`chat-msg ${m.role}`}>
+                  <div className="chat-role">{m.role === "user" ? t("chat.you") : m.model || model}</div>
+                  <div className="chat-text">
+                    {split.reasoning && (
+                      <ThinkingBlock text={split.reasoning} live={streaming && isLast && !split.content} />
+                    )}
+                    {m.role === "assistant" && split.content ? (
+                      <MarkdownContent content={split.content} />
+                    ) : (
+                      split.content || (streaming && isLast ? "…" : "")
+                    )}
+                  </div>
+                  {m.stats && <StatLine s={m.stats} />}
                 </div>
-                {m.stats && <StatLine s={m.stats} />}
-              </div>
-            ))}
+              );
+            })}
           </div>
           {error && <div className="tag err">{error}</div>}
           <div className="row chat-input">

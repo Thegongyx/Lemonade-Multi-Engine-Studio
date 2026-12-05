@@ -494,6 +494,19 @@ td.mono { white-space: nowrap; }
 }
 .chat-stats { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 5px; font-size: 11px; color: var(--text-muted); }
 .chat-stats span { white-space: nowrap; }
+.thinking { margin: 0 0 10px; padding-left: 10px; border-left: 2px solid var(--accent-line); }
+.thinking-head {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  background: none; border: 0; padding: 2px 0; cursor: pointer;
+  font-size: 11px; color: var(--text-muted); text-align: left;
+}
+.thinking-head:hover { color: var(--text); }
+.thinking-caret { font-size: 10px; }
+.thinking-meta { margin-left: auto; opacity: 0.7; }
+.thinking-body {
+  margin-top: 4px; font-size: 12px; line-height: 1.55; color: var(--text-dim);
+  white-space: pre-wrap; word-break: break-word; max-height: 280px; overflow: auto;
+}
 .chat-input { margin-top: 12px; align-items: stretch; }
 .chat-input textarea { flex: 1; min-height: 48px; border-radius: 16px; }
 .chat-logs { display: flex; flex-direction: column; }
