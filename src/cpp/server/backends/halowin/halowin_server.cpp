@@ -484,12 +484,21 @@ void HalowinServer::load(const std::string& model_name,
             dir = parent;
         }
     }
-    if (tokenizer_dir.empty() ||
-        !fs::exists(utils::path_from_utf8(tokenizer_dir) / "tokenizer.json")) {
-        throw std::runtime_error(
-            "HaloWin model '" + model_name +
-            "' is missing tokenizer/tokenizer.json (resolved: '" + tokenizer_dir +
-            "'); place tokenizer.json in <weights dir>/tokenizer/ or set a tokenizer checkpoint");
+    const bool have_tokenizer =
+        !tokenizer_dir.empty() &&
+        fs::exists(utils::path_from_utf8(tokenizer_dir) / "tokenizer.json");
+    if (!have_tokenizer) {
+        if (!is_gguf) {
+            throw std::runtime_error(
+                "HaloWin model '" + model_name +
+                "' is missing tokenizer/tokenizer.json (resolved: '" + tokenizer_dir +
+                "'); place tokenizer.json in <weights dir>/tokenizer/ or set a tokenizer checkpoint");
+        }
+        // GGUF weights embed tokenizer.ggml.* and the chat template; the API
+        // reads them from the shard first and only falls back to --tokenizer.
+        LOG(INFO, "HaloWin") << "No tokenizer.json for " << model_name
+                             << "; using the tokenizer embedded in the GGUF" << std::endl;
+        tokenizer_dir.clear();
     }
 
     const std::string overlay = model_file("overlay");
@@ -644,7 +653,6 @@ void HalowinServer::load(const std::string& model_name,
     }
 
     std::vector<std::string> api_args = {
-        "--tokenizer", tokenizer_dir,
         "--engine", "127.0.0.1:" + std::to_string(engine_port_),
         "--host", "127.0.0.1",
         "--port", std::to_string(port_),
@@ -653,6 +661,14 @@ void HalowinServer::load(const std::string& model_name,
         // piped stdout it does not allocate a console window either.
         "--console",
     };
+    // GGUF weights embed tokenizer.ggml.* in the first shard; the API accepts a
+    // .gguf path for --tokenizer and reads the vocab from its metadata.
+    const std::string tokenizer_arg =
+        !tokenizer_dir.empty() ? tokenizer_dir : (is_gguf ? main_path : std::string());
+    if (!tokenizer_arg.empty()) {
+        api_args.push_back("--tokenizer");
+        api_args.push_back(tokenizer_arg);
+    }
     for (const auto& arg : split_args(option_string(options, "halowin_args"))) {
         api_args.push_back(arg);
     }

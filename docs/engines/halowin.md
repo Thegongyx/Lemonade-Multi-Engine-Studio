@@ -61,6 +61,10 @@ Lemonade 负责拉起两者、探活、按模型路由与清理（数据流：`l
 `tokenizer` 必须是**目录**，里面要有 `tokenizer.json`；未显式给时会从权重目录向上找 3 层的
 `<目录>/tokenizer/tokenizer.json`。
 
+**GGUF 权重不需要单独的词表**：`tokenizer.ggml.*`（含 `tokenizer.chat_template`）内嵌在第一个分片里，
+后端直接把这个 `.gguf` 分片作为 `--tokenizer` 交给 API，由 API 读元数据（日志：
+`tokenizer: loaded from GGUF metadata`）。`tokenizer` 检查点只对 `.hgn` 权重是必需的。
+
 `.hgn` 权重用引擎自带的 `tools/flashnext2hgn.py` 从 HF safetensors 转换。
 
 一个 hgn 条目的例子（`user_models.json`）：
