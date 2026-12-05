@@ -694,6 +694,24 @@ void LlamaCppServer::load(const std::string& model_name,
             engine_env.push_back(kv);
         }
 
+        auto engine_flag = [&](const char* flag) -> std::string {
+            for (std::size_t i = 0; i + 1 < engine_args.size(); ++i) {
+                if (engine_args[i] == flag) return engine_args[i + 1];
+            }
+            return "";
+        };
+        LOG(INFO, "LlamaCpp") << "Engine settings: context="
+                              << (engine_flag("--context").empty() ? "native" : engine_flag("--context"))
+                              << " sessions="
+                              << (engine_flag("--sessions").empty() ? "1" : engine_flag("--sessions"))
+                              << " speculative=" << (speculative_mode.empty() ? "ar" : speculative_mode)
+                              << " vision=" << (mmproj_path.empty() ? "off" : "on") << std::endl;
+        if (is_debug()) {
+            std::string joined;
+            for (const auto& arg : engine_args) joined += " " + arg;
+            LOG(DEBUG, "LlamaCpp") << "Engine argv:" << joined << std::endl;
+        }
+
         std::string process_executable = executable;
         std::string working_dir;
         fs::path executable_path = fs::absolute(fs::path(executable));
@@ -719,6 +737,8 @@ void LlamaCppServer::load(const std::string& model_name,
         }
 
         engine_driver_ = custom_engine.driver;
+        LOG(INFO, "LlamaCpp") << "Engine '" << llamacpp_engine << "' is ready on port "
+                              << get_backend_port() << std::endl;
         LOG(DEBUG, "LlamaCpp") << "Model loaded on port " << get_backend_port() << std::endl;
         return;
     }
