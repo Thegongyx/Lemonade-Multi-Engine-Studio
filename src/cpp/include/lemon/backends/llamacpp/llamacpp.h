@@ -53,6 +53,10 @@ inline const BackendDescriptor descriptor = {
          "HaloWin-driver engines: fixed MTP draft length 1-8 (QWENOX_SPEC_GAMMA)", "Engine Driver Options"},
         {"halowin_moe_a4", "--halowin-moe-a4", "", "STRING",
          "HaloWin-driver engines: prefill 4-bit MoE activation 0-3 (QWENOX_MOE_A4; empty = 3)", "Engine Driver Options"},
+        {"halowin_kv_type", "--halowin-kv-type", "", "STRING",
+         "HaloWin-driver engines: KV encoding bf16|fp16|q8|nvfp4 (QWENOX_KV_TYPE; empty = q8)", "Engine Driver Options"},
+        {"halowin_kv_pool_tokens", "--halowin-kv-pool-tokens", "", "STRING",
+         "HaloWin-driver engines: KV page pool tokens (QWENOX_KV_POOL_TOKENS; empty = slots x ctx)", "Engine Driver Options"},
     },
     /*support*/ {
         {"system", {"linux"}, {{"cpu", {"x86_64", "arm64"}}}, "x86_64/ARM64 CPU, GPU"},

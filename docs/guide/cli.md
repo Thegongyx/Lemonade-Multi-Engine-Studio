@@ -392,6 +392,8 @@ The following options are available depending on the recipe being used:
 | `--halowin-prefill-chunk STRING` | HaloWin-driver engines: prefill chunk tokens (QWENOX_PREFILL_CHUNK) | `""` |
 | `--halowin-mtp-gamma STRING` | HaloWin-driver engines: fixed MTP draft length 1-8 (QWENOX_SPEC_GAMMA) | `""` |
 | `--halowin-moe-a4 STRING` | HaloWin-driver engines: prefill 4-bit MoE activation 0-3 (QWENOX_MOE_A4; empty = 3) | `""` |
+| `--halowin-kv-type STRING` | HaloWin-driver engines: KV encoding bf16\|fp16\|q8\|nvfp4 (QWENOX_KV_TYPE; empty = q8) | `""` |
+| `--halowin-kv-pool-tokens STRING` | HaloWin-driver engines: KV page pool tokens (QWENOX_KV_POOL_TOKENS; empty = slots x ctx) | `""` |
 
 #### HRX GPU (experimental) (`llamacpp-hrx` recipe)
 
