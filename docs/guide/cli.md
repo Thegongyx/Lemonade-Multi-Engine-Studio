@@ -394,6 +394,7 @@ The following options are available depending on the recipe being used:
 | `--halowin-moe-a4 STRING` | HaloWin-driver engines: prefill 4-bit MoE activation 0-3 (QWENOX_MOE_A4; empty = 3) | `""` |
 | `--halowin-kv-type STRING` | HaloWin-driver engines: KV encoding bf16\|fp16\|q8\|nvfp4 (QWENOX_KV_TYPE; empty = q8) | `""` |
 | `--halowin-kv-pool-tokens STRING` | HaloWin-driver engines: KV page pool tokens (QWENOX_KV_POOL_TOKENS; empty = slots x ctx) | `""` |
+| `--halowin-reasoning-effort STRING` | HaloWin-driver engines: default thinking effort off\|low\|medium\|xhigh for requests that omit it (empty = engine default) | `""` |
 
 #### HRX GPU (experimental) (`llamacpp-hrx` recipe)
 

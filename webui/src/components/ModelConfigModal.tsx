@@ -53,6 +53,7 @@ export default function ModelConfigModal({
   const [prefillChunk, setPrefillChunk] = useState("");
   const [mtpGamma, setMtpGamma] = useState("");
   const [parallel, setParallel] = useState("1");
+  const [reasoningEffort, setReasoningEffort] = useState("");
   const [evictOnIdle, setEvictOnIdle] = useState<"" | "true" | "false">("");
   const [evictOnPressure, setEvictOnPressure] = useState<"" | "true" | "false">("");
   const [evictIdle, setEvictIdle] = useState("");
@@ -109,6 +110,7 @@ export default function ModelConfigModal({
         setPrefillChunk(String(eff.halowin_prefill_chunk ?? ""));
         setMtpGamma(String(eff.halowin_mtp_gamma ?? ""));
         setParallel(String(eff.halowin_parallel || "1"));
+        setReasoningEffort(String(eff.halowin_reasoning_effort ?? ""));
         // Lifecycle options: show the user's saved override (empty = use default),
         // with the resolved defaults as placeholders.
         const pickSwitch = (specific: unknown): "" | "true" | "false" => {
@@ -182,6 +184,8 @@ export default function ModelConfigModal({
         payload.halowin_mtp_gamma = mtpGamma.trim();
         // Concurrent serve slots (1-8).
         payload.halowin_parallel = parallel;
+        // Default thinking effort for requests that omit reasoning_effort.
+        payload.halowin_reasoning_effort = reasoningEffort;
       }
       // Lifecycle options: null clears the per-model override so it falls back
       // to the global switches / recipe defaults.
@@ -397,6 +401,23 @@ export default function ModelConfigModal({
                 ))}
               </select>
               <div className="hint">{t("models.parallelHint")}</div>
+            </label>
+          )}
+
+          {effectiveRecipe === "halowin" && (
+            <label className="field">
+              <span>{t("models.reasoningEffort")}</span>
+              <select
+                value={reasoningEffort}
+                onChange={(e) => setReasoningEffort(e.target.value)}
+              >
+                <option value="">{t("models.reasoningEffortEngine")}</option>
+                <option value="off">{t("models.reasoningEffortOff")}</option>
+                <option value="low">{t("models.reasoningEffortLow")}</option>
+                <option value="medium">{t("models.reasoningEffortMedium")}</option>
+                <option value="xhigh">{t("models.reasoningEffortXhigh")}</option>
+              </select>
+              <div className="hint">{t("models.reasoningEffortHint")}</div>
             </label>
           )}
 

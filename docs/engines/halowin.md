@@ -111,6 +111,7 @@ GGUF 条目沿用 llama.cpp 的检查点名即可（`main` / `draft` / `mmproj`�
 | `halowin_parallel` | `""` | 并发槽位 1–8 → `QWENOX_PARALLEL`；留空/`1` = 单路，每多一路约 +0.12 GiB |
 | `halowin_kv_type` | `q8` | KV 编码 → `QWENOX_KV_TYPE`：`q8` / `bf16` / `fp16` / `fp32` / `nvfp4`（4-bit E2M1，再比 q8 小约 41%）。`q8` 约为 bf16 的三分之一字节，prompt KLD 略高（512/8K/32K 约 0.017 vs 0.016） |
 | `halowin_kv_pool_tokens` | 槽位数 × `ctx_size` | KV 页池 token 数 → `QWENOX_KV_POOL_TOKENS`；留空时按槽位数自动放大，使每个槽位都能用满上下文 |
+| `halowin_reasoning_effort` | `""` | 默认思考强度 `off` / `low` / `medium` / `xhigh`。引擎用覆盖文件（`--overrides`，`mode=default`）实现：请求未带 `reasoning_effort` 时用该值，外部客户端显式传入时仍以客户端为准；改后需重新加载模型 |
 | `ctx_size` | — | → `--maxctx`（上下文），引擎按此预留会话状态 |
 
 ## 使用

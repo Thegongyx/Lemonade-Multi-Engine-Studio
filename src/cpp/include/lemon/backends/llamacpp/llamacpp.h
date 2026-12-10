@@ -57,6 +57,8 @@ inline const BackendDescriptor descriptor = {
          "HaloWin-driver engines: KV encoding bf16|fp16|q8|nvfp4 (QWENOX_KV_TYPE; empty = q8)", "Engine Driver Options"},
         {"halowin_kv_pool_tokens", "--halowin-kv-pool-tokens", "", "STRING",
          "HaloWin-driver engines: KV page pool tokens (QWENOX_KV_POOL_TOKENS; empty = slots x ctx)", "Engine Driver Options"},
+        {"halowin_reasoning_effort", "--halowin-reasoning-effort", "", "STRING",
+         "HaloWin-driver engines: default thinking effort off|low|medium|xhigh for requests that omit it (empty = engine default)", "Engine Driver Options"},
     },
     /*support*/ {
         {"system", {"linux"}, {{"cpu", {"x86_64", "arm64"}}}, "x86_64/ARM64 CPU, GPU"},
