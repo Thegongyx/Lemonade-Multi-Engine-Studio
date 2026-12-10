@@ -51,9 +51,39 @@ static std::string escape_windows_arg(const std::string& arg) {
     return result;
 }
 
+// Children must not outlive this server. A job object with
+// KILL_ON_JOB_CLOSE makes the OS terminate every assigned child when this
+// process dies - including TerminateProcess, Task Manager "End task", or a
+// lost console - where no shutdown code of ours can run. Backends spawn their
+// engine as a subprocess, so a killed server would otherwise leave an orphan
+// holding VRAM that the next server instance cannot see or stop.
+static HANDLE child_job() {
+    static HANDLE job = []() -> HANDLE {
+        HANDLE h = CreateJobObjectA(nullptr, nullptr);
+        if (h == nullptr) return nullptr;
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!SetInformationJobObject(h, JobObjectExtendedLimitInformation, &info, sizeof(info))) {
+            CloseHandle(h);
+            return nullptr;
+        }
+        return h;
+    }();
+    return job;
+}
+
+static void adopt_into_child_job(HANDLE process) {
+    HANDLE job = child_job();
+    if (job == nullptr || process == nullptr) return;
+    if (!AssignProcessToJobObject(job, process)) {
+        LOG(WARNING, "ProcessManager")
+            << "Could not assign the child to the kill-on-close job (error "
+            << GetLastError() << "); it may survive a forced server exit" << std::endl;
+    }
+}
+
 // Helper function to check if a line should be filtered
-static bool should_filter_line(const std::string& line) {
-    // Filter out health check requests (both /health and /v1/health)
+static bool should_filter_line(const std::string& line) {    // Filter out health check requests (both /health and /v1/health)
     // Also filter FLM's interactive prompt spam
     return (line.find("GET /health") != std::string::npos ||
             line.find("GET /v1/health") != std::string::npos ||
@@ -349,6 +379,7 @@ public:
         handle.handle = pi.hProcess;
         handle.pid = pi.dwProcessId;
         CloseHandle(pi.hThread);
+        adopt_into_child_job(pi.hProcess);
 
         return handle;
     }
@@ -509,6 +540,7 @@ public:
             DWORD error = GetLastError();
             throw std::runtime_error("Failed to start process: error " + std::to_string(error));
         }
+        adopt_into_child_job(pi.hProcess);
 
         // Read output line by line
         std::string line_buffer;
