@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   RefreshCw,
   ListTree,
   DownloadCloud,
-  FolderPlus,
+  Plus,
   Trash2,
   ChevronDown,
   ChevronRight,
@@ -14,13 +15,21 @@ import {
   Wrench,
   Boxes,
   Undo2,
+  X,
+  Sparkles,
 } from "lucide-react";
 import { api, type BackendInfo, type EngineInfo } from "../api";
 import ParamsModal from "../components/ParamsModal";
 import EngineConfigModal from "../components/EngineConfigModal";
+import { driverBadgeClass, driverLabel } from "../components/ModelConfigModal";
 import DownloadProgress from "../components/DownloadProgress";
 import { useToast, ToastHost } from "../components/Toast";
 import { useConfirmDialog } from "../components/ConfirmDialog";
+
+const GUFO_DEFAULT_ARCHS = ["qwen4exp", "qwen35", "qwen35moe", "deepseek4"];
+const GUFO_DEFAULT_TYPES = [
+  "F32", "F16", "BF16", "Q8_0", "Q6_K", "Q4_K", "Q5_K", "Q5_1", "IQ3_S", "IQ4_XS", "IQ4_NL",
+];
 
 type BackendRow = {
   recipe: string;
@@ -34,15 +43,239 @@ type BackendRow = {
 
 const isUpdatable = (state: string) => state === "update_required" || state === "update_available";
 
+function detectDriverFromPath(rawPath: string): string | null {
+  const lower = rawPath.trim().replace(/\//g, "\\").toLowerCase();
+  if (lower.endsWith("\\gufo.exe") || lower === "gufo.exe" || lower.includes("\\gufo\\")) return "gufo";
+  if (
+    lower.endsWith("\\qwenox-win.exe") ||
+    lower.endsWith("\\qwenox-engine-win.exe") ||
+    lower.includes("gfx1151-engine")
+  ) {
+    return "halowin";
+  }
+  if (lower.endsWith("\\llama-server.exe") || lower === "llama-server.exe") return "llamacpp";
+  return null;
+}
+
+function parseCsvList(text: string): string[] {
+  return text
+    .split(/[,\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function AddEngineDrawer({
+  onClose,
+  onAdded,
+}: {
+  onClose: () => void;
+  onAdded: (msg: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [path, setPath] = useState("");
+  const [id, setId] = useState("");
+  const [driver, setDriver] = useState<"llamacpp" | "gufo" | "halowin">("llamacpp");
+  const [driverTouched, setDriverTouched] = useState(false);
+  const [backend, setBackend] = useState("rocm");
+  const [device, setDevice] = useState("");
+  const [archsText, setArchsText] = useState("");
+  const [typesText, setTypesText] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const onPathChange = (val: string) => {
+    setPath(val);
+    if (!driverTouched) {
+      const detected = detectDriverFromPath(val);
+      if (detected === "gufo" || detected === "halowin" || detected === "llamacpp") {
+        setDriver(detected);
+        if (detected === "gufo" || detected === "halowin") setBackend("rocm");
+      }
+    }
+  };
+
+  const submit = async () => {
+    const p = path.trim();
+    if (!p) {
+      setError(t("engines.pathRequired"));
+      return;
+    }
+    setSubmitting(true);
+    setError("");
+    try {
+      const payload: Parameters<typeof api.addEngine>[0] = {
+        path: p,
+        driver,
+        backend,
+        device: device.trim(),
+      };
+      if (id.trim()) payload.id = id.trim();
+      if (driver === "gufo") {
+        const archs = parseCsvList(archsText);
+        const types = parseCsvList(typesText);
+        if (archs.length > 0) payload.architectures = archs;
+        if (types.length > 0) payload.tensor_types = types;
+      }
+      const r = await api.addEngine(payload);
+      onAdded(`${t("engines.added")}: ${r.id} (${r.driver || driver} · ${r.backend})`);
+      onClose();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return createPortal(
+    <div className="drawer-backdrop" onClick={onClose}>
+      <aside className="drawer sm" onClick={(e) => e.stopPropagation()}>
+        <div className="drawer-head">
+          <div>
+            <h3>{t("engines.addCustom")}</h3>
+            <div className="hint" style={{ marginTop: 2 }}>{t("engines.addCustomHint")}</div>
+          </div>
+          <button className="btn ghost sm icon-only" onClick={onClose} aria-label={t("common.cancel")}>
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="drawer-body">
+          {error && <div className="banner err">{error}</div>}
+
+          <div className="section-card">
+            <div className="section-card-title">{t("engines.basicSection")}</div>
+            <label className="field">
+              <span>{t("common.path")}</span>
+              <input
+                className="mono"
+                value={path}
+                onChange={(e) => onPathChange(e.target.value)}
+                placeholder="C:\path\to\gufo.exe | llama-server.exe | build\Release"
+                autoFocus
+              />
+              <div className="hint">{t("engines.addPathHint")}</div>
+            </label>
+
+            <div className="form-grid">
+              <label className="field">
+                <span>{t("engines.driver")}</span>
+                <select
+                  value={driver}
+                  onChange={(e) => {
+                    setDriverTouched(true);
+                    const d = e.target.value as "llamacpp" | "gufo" | "halowin";
+                    setDriver(d);
+                    if (d === "gufo" || d === "halowin") setBackend("rocm");
+                  }}
+                >
+                  <option value="llamacpp">llama.cpp</option>
+                  <option value="gufo">gufo</option>
+                  <option value="halowin">halowin</option>
+                </select>
+              </label>
+              <label className="field">
+                <span>{t("engines.customId")}</span>
+                <input
+                  className="mono"
+                  value={id}
+                  onChange={(e) => setId(e.target.value)}
+                  placeholder={t("engines.customIdPlaceholder")}
+                />
+              </label>
+              <label className="field" style={{ marginBottom: 0 }}>
+                <span>{t("common.backend")}</span>
+                <select value={backend} onChange={(e) => setBackend(e.target.value)}>
+                  {["rocm", "vulkan", "cpu", "cuda", "metal", "auto"].map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field" style={{ marginBottom: 0 }}>
+                <span>{t("common.device")}</span>
+                <input
+                  className="mono"
+                  value={device}
+                  onChange={(e) => setDevice(e.target.value)}
+                  placeholder={driver === "llamacpp" ? "ROCm0 / Vulkan0" : t("common.optional")}
+                />
+              </label>
+            </div>
+          </div>
+
+          {driver === "gufo" && (
+            <div className="section-card">
+              <div className="section-card-title">
+                <span>{t("engines.capabilities")}</span>
+                <button
+                  type="button"
+                  className="btn ghost xs"
+                  onClick={() => {
+                    setArchsText(GUFO_DEFAULT_ARCHS.join(", "));
+                    setTypesText(GUFO_DEFAULT_TYPES.join(", "));
+                  }}
+                >
+                  <Sparkles size={12} /> {t("engines.fillGufoPreset")}
+                </button>
+              </div>
+              <label className="field">
+                <span>{t("engines.architectures")}</span>
+                <input
+                  className="mono"
+                  value={archsText}
+                  onChange={(e) => setArchsText(e.target.value)}
+                  placeholder="qwen4exp, qwen35, qwen35moe, deepseek4"
+                />
+              </label>
+              <label className="field" style={{ marginBottom: 0 }}>
+                <span>{t("engines.tensorTypes")}</span>
+                <textarea
+                  value={typesText}
+                  onChange={(e) => setTypesText(e.target.value)}
+                  placeholder="F32, F16, BF16, Q8_0, Q6_K, Q4_K, Q5_K, Q5_1, IQ3_S, IQ4_XS, IQ4_NL"
+                  rows={2}
+                />
+                <div className="hint">{t("engines.capabilitiesHint")}</div>
+              </label>
+            </div>
+          )}
+        </div>
+
+        <div className="drawer-foot">
+          <span className="hint" />
+          <div className="row">
+            <button className="btn ghost" onClick={onClose}>
+              {t("common.cancel")}
+            </button>
+            <button className="btn primary" onClick={submit} disabled={submitting || !path.trim()}>
+              <Plus size={14} /> {t("engines.addCustom")}
+            </button>
+          </div>
+        </div>
+      </aside>
+    </div>,
+    document.body,
+  );
+}
+
 export default function EnginesPage() {
   const { t } = useTranslation();
   const [tab, setTab] = useState<"list" | "download">("list");
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [backends, setBackends] = useState<BackendRow[]>([]);
-  const [path, setPath] = useState("");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [showAdd, setShowAdd] = useState(false);
   const [paramsFor, setParamsFor] = useState<EngineInfo | null>(null);
   const [configFor, setConfigFor] = useState<EngineInfo | null>(null);
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
@@ -104,23 +337,9 @@ export default function EnginesPage() {
   };
   useEffect(load, []);
 
-  const addEngine = async () => {
-    const p = path.trim();
-    if (!p) return;
-    setError("");
-    try {
-      const r = await api.addEngine(p);
-      showSuccess(`${t("engines.added")}: ${r.id} (${r.backend})`);
-      setPath("");
-      load();
-    } catch (e) {
-      setError(String(e));
-    }
-  };
-
   const registerEngine = async (engine: EngineInfo) => {
     try {
-      const r = await api.addEngine(engine.path);
+      const r = await api.addEngine({ path: engine.path, driver: engine.driver });
       showSuccess(`${t("engines.added")}: ${r.id} (${r.backend})`);
       load();
     } catch (e) {
@@ -262,8 +481,18 @@ export default function EnginesPage() {
   return (
     <>
       <div className="page-head">
-        <h2>{t("engines.title")}</h2>
-        <p>{t("engines.desc")}</p>
+        <div>
+          <h2>{t("engines.title")}</h2>
+          <p>{t("engines.desc")}</p>
+        </div>
+        <div className="page-head-actions">
+          <button className="btn sm" onClick={load} disabled={loading}>
+            <RefreshCw size={14} /> {t("common.refresh")}
+          </button>
+          <button className="btn sm primary" onClick={() => setShowAdd(true)}>
+            <Plus size={14} /> {t("engines.addCustom")}
+          </button>
+        </div>
       </div>
 
       <div className="tabs">
@@ -272,6 +501,7 @@ export default function EnginesPage() {
         </button>
         <button className={`tab${tab === "download" ? " active" : ""}`} onClick={() => setTab("download")}>
           {t("engines.tabDownload")}
+          {updatableCount > 0 && <span className="tag warn" style={{ padding: "0 6px" }}>{updatableCount}</span>}
         </button>
       </div>
 
@@ -279,21 +509,21 @@ export default function EnginesPage() {
         <>
           <div className="stat-tiles">
             <div className="stat-tile">
-              <span className="ico"><Boxes size={19} /></span>
+              <span className="ico"><Boxes size={17} /></span>
               <div>
                 <div className="v">{engines.length}</div>
                 <div className="k">{t("engines.statTotal")}</div>
               </div>
             </div>
             <div className="stat-tile">
-              <span className="ico"><CirclePlus size={19} /></span>
+              <span className="ico"><CirclePlus size={17} /></span>
               <div>
                 <div className="v">{engines.filter((e) => e.source === "registered").length}</div>
                 <div className="k">{t("engines.statRegistered")}</div>
               </div>
             </div>
             <div className="stat-tile">
-              <span className="ico"><DownloadCloud size={19} /></span>
+              <span className="ico"><DownloadCloud size={17} /></span>
               <div>
                 <div className="v">{engines.filter((e) => e.update_available).length}</div>
                 <div className="k">{t("engines.statUpdatable")}</div>
@@ -301,115 +531,135 @@ export default function EnginesPage() {
             </div>
           </div>
 
-          <div className="card">
-            <h3>{t("engines.addCustom")}</h3>
-            <div className="row">
-              <input
-                value={path}
-                onChange={(e) => setPath(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addEngine()}
-                placeholder="C:\\path\\to\\llama.cpp\\build\\bin\\Release"
-                className="mono"
-              />
-              <button className="btn primary" onClick={addEngine} disabled={!path.trim()}>
-                <FolderPlus size={15} /> {t("engines.addCustom")}
-              </button>
-            </div>
-            <div className="hint">{t("engines.addCustomHint")}</div>
-          </div>
+          {error && <div className="banner err">{error}</div>}
 
-          <div className="card">
-            <div className="row between" style={{ marginBottom: 10 }}>
-              <h3 style={{ margin: 0 }}>{t("engines.registered")}</h3>
-              <button className="btn sm" onClick={load} disabled={loading}>
-                <RefreshCw size={14} /> {t("common.refresh")}
-              </button>
+          <div className="card flush">
+            <div className="card-head">
+              <strong>{t("engines.registered")}</strong>
+              <span className="hint" style={{ marginTop: 0 }}>
+                {engines.length} {t("engines.statTotal")}
+              </span>
             </div>
-            {loading && <div className="hint">{t("common.loading")}</div>}
-            {error && <div className="tag err">{error}</div>}
-            {!loading && engines.length === 0 && <div className="hint">{t("engines.noEngines")}</div>}
+            {loading && <div className="hint" style={{ padding: 16 }}>{t("common.loading")}</div>}
+            {!loading && engines.length === 0 && (
+              <div className="hint" style={{ padding: 16 }}>{t("engines.noEngines")}</div>
+            )}
             {engines.length > 0 && (
-              <table>
-                <thead>
-                  <tr>
-                    <th>{t("common.name")}</th>
-                    <th>{t("common.backend")}</th>
-                    <th>{t("common.device")}</th>
-                    <th>{t("common.path")}</th>
-                    <th className="col-actions">{t("common.actions")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {engines.map((e) => (
-                    <tr key={e.id}>
-                      <td>
-                        <div className="cell-truncate narrow" title={e.name}>
-                          <strong>{e.name}</strong>
-                        </div>
-                        <div className="mono">
-                          {e.source}
-                          {e.update_available ? ` · ${t("engines.stateUpdate")}` : ""}
-                          {e.exists === false ? ` · ${t("engines.missing")}` : ""}
-                        </div>
-                      </td>
-                      <td>
-                        <span className="tag">{e.backend || "—"}</span>
-                      </td>
-                      <td className="mono">{e.device || "—"}</td>
-                      <td className="mono">
-                        <span className="cell-truncate" title={e.path}>
-                          {e.path}
-                        </span>
-                      </td>
-                      <td className="col-actions">
-                        <div className="row">
-                          <button className="btn sm" onClick={() => setParamsFor(e)} title={t("engines.params")}>
-                            <ListTree size={14} />
-                          </button>
-                          <button className="btn sm" onClick={() => setConfigFor(e)} title={t("engines.configTitle")}>
-                            <Wrench size={14} />
-                          </button>
-                          {e.source === "discovered" && (
-                            <button className="btn sm" onClick={() => registerEngine(e)} title={t("engines.register")}>
-                              <CirclePlus size={14} />
-                            </button>
-                          )}
-                          {e.can_hide && (
-                            <button className="btn sm" onClick={() => hideEngine(e)} title={t("engines.hide")}>
-                              <EyeOff size={14} />
-                            </button>
-                          )}
-                          {e.can_uninstall && (
-                            <button className="btn sm" onClick={() => uninstallEngine(e)} title={t("common.delete")}>
-                              <PackageMinus size={14} />
-                            </button>
-                          )}
-                          {e.update_available && (
-                            <button
-                              className="btn sm primary"
-                              disabled={busy === `update:${e.id}`}
-                              onClick={() => updateEngine(e)}
-                              title={t("engines.update")}
-                            >
-                              <DownloadCloud size={14} />
-                            </button>
-                          )}
-                          {e.can_delete_files && !e.can_uninstall && (
-                            <button className="btn sm" onClick={() => deleteEngineFiles(e)} title={t("engines.deleteFiles")}>
-                              <Trash2 size={14} />
-                            </button>
-                          )}
-                          {e.source === "registered" && (
-                            <button className="btn sm" onClick={() => removeEngine(e)} title={t("engines.unregister")}>
-                              <Undo2 size={14} />
-                            </button>
-                          )}
-                        </div>
-                      </td>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{t("common.name")}</th>
+                      <th>{t("engines.driver")}</th>
+                      <th>{t("common.backend")}</th>
+                      <th>{t("common.device")}</th>
+                      <th>{t("common.path")}</th>
+                      <th className="col-actions">{t("common.actions")}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {engines.map((e) => {
+                      const d = e.driver || "llamacpp";
+                      const isLlamaDriver = d === "llamacpp";
+                      return (
+                        <tr key={e.id}>
+                          <td>
+                            <div className="row nowrap" style={{ gap: 7 }}>
+                              <span className={`status-dot ${e.exists === false ? "err" : "ok"}`} />
+                              <span className="cell-truncate narrow" title={e.name}>
+                                <strong>{e.name}</strong>
+                              </span>
+                            </div>
+                            <div className="model-meta">
+                              <span className="tag muted">{e.source}</span>
+                              {e.update_available && <span className="tag warn">{t("engines.stateUpdate")}</span>}
+                              {e.exists === false && <span className="tag err">{t("engines.missing")}</span>}
+                            </div>
+                          </td>
+                          <td>
+                            <span className={driverBadgeClass(d)}>{driverLabel(d)}</span>
+                          </td>
+                          <td>
+                            <span className="tag">{e.backend || "—"}</span>
+                          </td>
+                          <td className="mono">{e.device || "—"}</td>
+                          <td className="mono">
+                            <span className="cell-truncate" title={e.path}>
+                              {e.path}
+                            </span>
+                          </td>
+                          <td className="col-actions">
+                            <div className="row">
+                              <button className="btn sm" onClick={() => setConfigFor(e)}>
+                                <Wrench size={13} /> {t("engines.configBtn")}
+                              </button>
+                              {isLlamaDriver && (
+                                <button className="btn sm" onClick={() => setParamsFor(e)} title={t("engines.params")}>
+                                  <ListTree size={13} /> {t("models.params")}
+                                </button>
+                              )}
+                              {e.update_available && (
+                                <button
+                                  className="btn sm primary"
+                                  disabled={busy === `update:${e.id}`}
+                                  onClick={() => updateEngine(e)}
+                                >
+                                  <DownloadCloud size={13} /> {t("engines.update")}
+                                </button>
+                              )}
+                              {e.source === "discovered" && (
+                                <button
+                                  className="btn sm icon-only"
+                                  onClick={() => registerEngine(e)}
+                                  title={t("engines.register")}
+                                >
+                                  <CirclePlus size={14} />
+                                </button>
+                              )}
+                              {e.can_hide && (
+                                <button
+                                  className="btn sm icon-only"
+                                  onClick={() => hideEngine(e)}
+                                  title={t("engines.hide")}
+                                >
+                                  <EyeOff size={14} />
+                                </button>
+                              )}
+                              {e.can_uninstall && (
+                                <button
+                                  className="btn sm icon-only"
+                                  onClick={() => uninstallEngine(e)}
+                                  title={t("common.delete")}
+                                >
+                                  <PackageMinus size={14} />
+                                </button>
+                              )}
+                              {e.can_delete_files && !e.can_uninstall && (
+                                <button
+                                  className="btn sm icon-only"
+                                  onClick={() => deleteEngineFiles(e)}
+                                  title={t("engines.deleteFiles")}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              )}
+                              {e.source === "registered" && (
+                                <button
+                                  className="btn sm icon-only"
+                                  onClick={() => removeEngine(e)}
+                                  title={t("engines.unregister")}
+                                >
+                                  <Undo2 size={14} />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </>
@@ -432,7 +682,7 @@ export default function EnginesPage() {
               </button>
             </div>
           </div>
-          <div className="hint" style={{ marginBottom: 8 }}>{t("engines.downloadHint")}</div>
+          <div className="hint" style={{ marginBottom: 10 }}>{t("engines.downloadHint")}</div>
           {grouped.map(([recipe, rows]) => {
             const open = openGroups.has(recipe);
             const installed = rows.filter((r) => r.state === "installed").length;
@@ -440,7 +690,7 @@ export default function EnginesPage() {
             return (
               <div className="group" key={recipe}>
                 <div className="group-head" onClick={() => toggleGroup(recipe)}>
-                  {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                  {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                   <strong>{recipe}</strong>
                   <span className="tag">
                     {installed}/{rows.length}
@@ -480,8 +730,6 @@ export default function EnginesPage() {
                                 <span className="tag ok">{t("engines.stateInstalled")}</span>
                               ) : isUpdatable(b.state) ? (
                                 <span className="tag warn">{t("engines.stateUpdate")}</span>
-                              ) : b.state === "installable" ? (
-                                <span className="tag">{t("engines.stateInstallable")}</span>
                               ) : (
                                 <span className="tag">{b.state || t("engines.stateInstallable")}</span>
                               )}
@@ -502,7 +750,7 @@ export default function EnginesPage() {
                                   disabled={busy === key}
                                   onClick={() => install(b.recipe, b.backend)}
                                 >
-                                  <DownloadCloud size={14} />{" "}
+                                  <DownloadCloud size={13} />{" "}
                                   {isUpdatable(b.state)
                                     ? t("engines.update")
                                     : b.state === "installed"
@@ -511,7 +759,7 @@ export default function EnginesPage() {
                                 </button>
                                 {installedLike && (
                                   <button
-                                    className="btn sm"
+                                    className="btn sm icon-only"
                                     disabled={busy === key}
                                     onClick={() =>
                                       uninstallEngine({
@@ -544,6 +792,15 @@ export default function EnginesPage() {
         </div>
       )}
 
+      {showAdd && (
+        <AddEngineDrawer
+          onClose={() => setShowAdd(false)}
+          onAdded={(msg) => {
+            showSuccess(msg);
+            load();
+          }}
+        />
+      )}
       {paramsFor && (
         <ParamsModal
           engineId={paramsFor.id}

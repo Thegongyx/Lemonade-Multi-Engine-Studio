@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   FolderPlus,
+  FolderOpen,
   Save,
   Trash2,
   Play,
@@ -13,19 +14,21 @@ import {
   DownloadCloud,
   CloudDownload,
   FileText,
-  Boxes,
 } from "lucide-react";
 import { api, type EngineInfo, type ModelInfo } from "../api";
-import ModelConfigModal from "../components/ModelConfigModal";
+import ModelConfigModal, { driverBadgeClass, driverLabel } from "../components/ModelConfigModal";
 import ModelDownload from "../components/ModelDownload";
 import ModelFilesModal from "../components/ModelFilesModal";
 import LogsModal from "../components/LogsModal";
 import { useToast, ToastHost } from "../components/Toast";
 import { useConfirmDialog } from "../components/ConfirmDialog";
 
+const CAP_LABELS = new Set(["vision", "mtp", "dflash", "dspark", "thinking", "reasoning", "coding"]);
+
 export default function ModelsPage() {
   const { t } = useTranslation();
   const [tab, setTab] = useState<"list" | "download">("list");
+  const [pathsOpen, setPathsOpen] = useState(false);
   const [paths, setPaths] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -37,12 +40,19 @@ export default function ModelsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const [sortBy, setSortBy] = useState<"name" | "size" | "status">("name");
-  const [filterMode, setFilterMode] = useState<"all" | "updatable" | "running">("all");
+  const [sortBy, setSortBy] = useState<"status" | "name" | "size">("status");
+  const [filterMode, setFilterMode] = useState<"all" | "running" | "updatable">("all");
+  const [driverFilter, setDriverFilter] = useState<"all" | "llamacpp" | "gufo" | "halowin">("all");
   const [checking, setChecking] = useState(false);
 
   const { toasts, removeToast, showError, showSuccess, showWarning } = useToast();
   const { confirm, ConfirmHost } = useConfirmDialog();
+
+  const engineById = useMemo(() => {
+    const map = new Map<string, EngineInfo>();
+    for (const e of engines) map.set(e.id, e);
+    return map;
+  }, [engines]);
 
   const loadedSet = (h: { all_models_loaded?: unknown }): Set<string> => {
     const v = h.all_models_loaded;
@@ -185,12 +195,40 @@ export default function ModelsPage() {
     }
   };
 
+  const resolveEngineInfo = (m: ModelInfo): { name: string; driver: string } => {
+    if (m.recipe === "halowin") return { name: "halowin", driver: "halowin" };
+    const id = String((m.recipe_options?.llamacpp_engine as string) || "");
+    if (id) {
+      const info = engineById.get(id);
+      return { name: info?.name || id, driver: info?.driver || "llamacpp" };
+    }
+    return { name: t("models.defaultEngine"), driver: "llamacpp" };
+  };
+
+  const runningCount = useMemo(
+    () => models.filter((m) => loaded.has(m.id)).length,
+    [models, loaded],
+  );
+  const updateCount = useMemo(
+    () => models.filter((m) => m.update_available).length,
+    [models],
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     let list = models;
     if (filterMode === "updatable") list = list.filter((m) => m.update_available);
     if (filterMode === "running") list = list.filter((m) => loaded.has(m.id));
-    if (q) list = list.filter((m) => m.id.toLowerCase().includes(q));
+    if (driverFilter !== "all") {
+      list = list.filter((m) => resolveEngineInfo(m).driver === driverFilter);
+    }
+    if (q) {
+      list = list.filter(
+        (m) =>
+          m.id.toLowerCase().includes(q) ||
+          resolveEngineInfo(m).name.toLowerCase().includes(q),
+      );
+    }
     const sorted = [...list];
     if (sortBy === "name") {
       sorted.sort((a, b) => a.id.localeCompare(b.id));
@@ -202,24 +240,66 @@ export default function ModelsPage() {
       );
     }
     return sorted;
-  }, [models, query, filterMode, sortBy, loaded]);
-
-  const updateCount = useMemo(
-    () => models.filter((m) => m.update_available).length,
-    [models],
-  );
-
-  const engineOf = (m: ModelInfo) => {
-    if (m.recipe && m.recipe !== "llamacpp") return m.recipe;
-    return String((m.recipe_options?.llamacpp_engine as string) || "");
-  };
+  }, [models, query, filterMode, driverFilter, sortBy, loaded, engineById]);
 
   return (
     <>
       <div className="page-head">
-        <h2>{t("models.title")}</h2>
-        <p>{t("models.desc")}</p>
+        <div>
+          <h2>{t("models.title")}</h2>
+          <p>{t("models.desc")}</p>
+        </div>
+        <div className="page-head-actions">
+          <button
+            className={`btn sm${pathsOpen ? " primary" : ""}`}
+            onClick={() => setPathsOpen((v) => !v)}
+          >
+            <FolderOpen size={14} /> {t("paths.toggleBtn")} ({paths.length})
+          </button>
+          <button className="btn sm" onClick={checkUpdates} disabled={checking}>
+            <CloudDownload size={14} /> {t("models.checkUpdates")}
+          </button>
+          <button className="btn sm" onClick={loadAll}>
+            <RefreshCw size={14} /> {t("common.refresh")}
+          </button>
+        </div>
       </div>
+
+      {pathsOpen && (
+        <div className="sub-panel">
+          <div className="row between" style={{ marginBottom: 8 }}>
+            <strong style={{ fontSize: 13 }}>{t("paths.title")}</strong>
+            <span className="hint" style={{ marginTop: 0 }}>{t("paths.hint")}</span>
+          </div>
+          <div className="row nowrap">
+            <input
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && addPath()}
+              placeholder="D:\models  |  C:\Users\me\.cache\huggingface\hub"
+              className="mono"
+            />
+            <button className="btn sm" onClick={addPath} disabled={!draft.trim()}>
+              <FolderPlus size={14} /> {t("paths.add")}
+            </button>
+            <button className="btn sm primary" onClick={savePaths}>
+              <Save size={14} /> {t("paths.saveScan")}
+            </button>
+          </div>
+          {paths.length > 0 && (
+            <div className="chip-list" style={{ marginTop: 10 }}>
+              {paths.map((p, i) => (
+                <span className="chip" key={p}>
+                  <span className="mono">{p}</span>
+                  <button onClick={() => setPaths((prev) => prev.filter((_, j) => j !== i))}>
+                    <Trash2 size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="tabs">
         <button className={`tab${tab === "list" ? " active" : ""}`} onClick={() => setTab("list")}>
@@ -231,119 +311,71 @@ export default function ModelsPage() {
       </div>
 
       {tab === "list" && (
-        <>
-          <div className="stat-tiles">
-            <div className="stat-tile">
-              <span className="ico"><Boxes size={19} /></span>
-              <div>
-                <div className="v">{models.length}</div>
-                <div className="k">{t("models.statTotal")}</div>
+        <div className="card flush">
+          <div className="card-head">
+            <div className="row" style={{ gap: 8 }}>
+              <div className="filter-pills">
+                <button
+                  className={`filter-pill${filterMode === "all" ? " active" : ""}`}
+                  onClick={() => setFilterMode("all")}
+                >
+                  {t("models.filterAll")} <span className="cnt">{models.length}</span>
+                </button>
+                <button
+                  className={`filter-pill${filterMode === "running" ? " active" : ""}`}
+                  onClick={() => setFilterMode("running")}
+                >
+                  <span className={`status-dot ${runningCount > 0 ? "ok" : ""}`} />
+                  {t("models.filterRunning")} <span className="cnt">{runningCount}</span>
+                </button>
+                <button
+                  className={`filter-pill${filterMode === "updatable" ? " active" : ""}`}
+                  onClick={() => setFilterMode("updatable")}
+                >
+                  {t("models.filterUpdatable")} <span className="cnt">{updateCount}</span>
+                </button>
               </div>
+              <select
+                value={driverFilter}
+                onChange={(e) => setDriverFilter(e.target.value as typeof driverFilter)}
+                style={{ width: 126, height: 30, padding: "0 24px 0 9px", fontSize: 12 }}
+              >
+                <option value="all">{t("models.allDrivers")}</option>
+                <option value="llamacpp">llama.cpp</option>
+                <option value="gufo">gufo</option>
+                <option value="halowin">halowin</option>
+              </select>
             </div>
-            <div className="stat-tile">
-              <span className="ico"><DownloadCloud size={19} /></span>
-              <div>
-                <div className="v">{updateCount}</div>
-                <div className="k">{t("models.statUpdatable")}</div>
-              </div>
-            </div>
-            <div className="stat-tile">
-              <span className="ico"><Play size={19} /></span>
-              <div>
-                <div className="v">{models.filter((m) => loaded.has(m.id)).length}</div>
-                <div className="k">{t("models.statRunning")}</div>
+            <div className="row" style={{ gap: 8 }}>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                style={{ width: 112, height: 30, padding: "0 24px 0 9px", fontSize: 12 }}
+              >
+                <option value="status">{t("models.sortStatus")}</option>
+                <option value="name">{t("models.sortName")}</option>
+                <option value="size">{t("models.sortSize")}</option>
+              </select>
+              <div className="search-box">
+                <Search size={13} />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t("common.search")}
+                />
               </div>
             </div>
           </div>
 
-          <div className="card">
-            <h3>{t("paths.title")}</h3>
-            <div className="row">
-              <input
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addPath()}
-                placeholder="D:\\models  或  C:\\Users\\me\\.cache\\huggingface\\hub"
-                className="mono"
-              />
-              <button className="btn" onClick={addPath} disabled={!draft.trim()}>
-                <FolderPlus size={15} /> {t("paths.add")}
-              </button>
-              <button className="btn primary" onClick={savePaths}>
-                <Save size={15} /> {t("paths.saveScan")}
-              </button>
-            </div>
-            <div className="hint">{t("paths.hint")}</div>
-            {paths.length > 0 && (
-              <div className="chip-list" style={{ marginTop: 10 }}>
-                {paths.map((p, i) => (
-                  <span className="chip" key={p}>
-                    <span className="mono">{p}</span>
-                    <button onClick={() => setPaths((prev) => prev.filter((_, j) => j !== i))}>
-                      <Trash2 size={12} />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="card">
-            <div className="row between" style={{ marginBottom: 10 }}>
-              <h3 style={{ margin: 0 }}>
-                {t("models.list")}
-                {models.length > 0 && (
-                  <span className="tag" style={{ marginLeft: 8 }}>
-                    {models.length}
-                  </span>
-                )}
-                {updateCount > 0 && (
-                  <span className="tag warn" style={{ marginLeft: 6 }}>
-                    {updateCount} {t("engines.updatesAvailable")}
-                  </span>
-                )}
-              </h3>
-              <div className="row">
-                <select
-                  value={filterMode}
-                  onChange={(e) => setFilterMode(e.target.value as typeof filterMode)}
-                  style={{ width: 140 }}
-                >
-                  <option value="all">{t("models.filterAll")}</option>
-                  <option value="updatable">{t("models.filterUpdatable")}</option>
-                  <option value="running">{t("models.filterRunning")}</option>
-                </select>
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                  style={{ width: 130 }}
-                >
-                  <option value="name">{t("models.sortName")}</option>
-                  <option value="size">{t("models.sortSize")}</option>
-                  <option value="status">{t("models.sortStatus")}</option>
-                </select>
-                <div className="search-box">
-                  <Search size={14} />
-                  <input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder={t("common.search")}
-                  />
-                </div>
-                <button className="btn sm" onClick={checkUpdates} disabled={checking}>
-                  <CloudDownload size={14} /> {t("models.checkUpdates")}
-                </button>
-                <button className="btn sm" onClick={loadAll}>
-                  <RefreshCw size={14} /> {t("common.refresh")}
-                </button>
-              </div>
-            </div>
-            {error && <div className="tag err">{error}</div>}
-            {models.length === 0 && <div className="hint">{t("models.noModels")}</div>}
-            {models.length > 0 && filtered.length === 0 && (
-              <div className="hint">{t("common.empty")}</div>
-            )}
-            {filtered.length > 0 && (
+          {error && <div className="banner err" style={{ margin: 12 }}>{error}</div>}
+          {models.length === 0 && (
+            <div className="hint" style={{ padding: 20 }}>{t("models.noModels")}</div>
+          )}
+          {models.length > 0 && filtered.length === 0 && (
+            <div className="hint" style={{ padding: 20 }}>{t("common.empty")}</div>
+          )}
+          {filtered.length > 0 && (
+            <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
@@ -356,16 +388,36 @@ export default function ModelsPage() {
                 <tbody>
                   {filtered.map((m) => {
                     const running = loaded.has(m.id);
-                    const eng = engineOf(m);
+                    const engInfo = resolveEngineInfo(m);
+                    const labels = (m.labels || []).filter((l) => CAP_LABELS.has(l.toLowerCase()));
                     return (
                       <tr key={m.id}>
                         <td>
-                          <div className="cell-truncate" title={m.id}>
-                            <strong>{m.id}</strong>
+                          <div className="row nowrap" style={{ gap: 8 }}>
+                            <span className={`status-dot ${running ? "ok" : ""}`} />
+                            <span className="cell-truncate" title={m.id}>
+                              <strong>{m.id}</strong>
+                            </span>
                           </div>
-                          <div className="mono">{m.size ? `${m.size} GB` : ""}</div>
+                          {(m.size || labels.length > 0) && (
+                            <div className="model-meta" style={{ paddingLeft: 15 }}>
+                              {m.size ? <span className="mono" style={{ fontSize: 11 }}>{m.size} GB</span> : null}
+                              {labels.map((l) => (
+                                <span className="tag muted" key={l}>{l}</span>
+                              ))}
+                            </div>
+                          )}
                         </td>
-                        <td>{eng ? <span className="tag">{eng}</span> : <span className="tag">{t("models.defaultEngine")}</span>}</td>
+                        <td>
+                          <div className="row nowrap" style={{ gap: 6 }}>
+                            <span className={driverBadgeClass(engInfo.driver)}>
+                              {driverLabel(engInfo.driver)}
+                            </span>
+                            {engInfo.name !== driverLabel(engInfo.driver) && (
+                              <span className="mono" style={{ fontSize: 11.5 }}>{engInfo.name}</span>
+                            )}
+                          </div>
+                        </td>
                         <td className="nowrap">
                           {running ? (
                             <span className="tag ok">{t("runtime.running")}</span>
@@ -381,30 +433,38 @@ export default function ModelsPage() {
                         <td className="col-actions">
                           <div className="row">
                             <button className="btn sm" onClick={() => setConfigFor(m.id)}>
-                              <SlidersHorizontal size={14} /> {t("models.params")}
+                              <SlidersHorizontal size={13} /> {t("models.params")}
                             </button>
                             {running ? (
                               <button className="btn sm" disabled={busy === m.id} onClick={() => stop(m.id)}>
-                                <Square size={14} /> {t("runtime.stop")}
+                                <Square size={12} /> {t("runtime.stop")}
                               </button>
                             ) : (
                               <button className="btn sm primary" disabled={busy === m.id} onClick={() => start(m.id)}>
-                                <Play size={14} /> {t("runtime.start")}
+                                <Play size={12} /> {t("runtime.start")}
                               </button>
                             )}
                             {m.update_available && (
                               <button className="btn sm" disabled={busy === m.id} onClick={() => updateModel(m)}>
-                                <DownloadCloud size={14} /> {t("engines.update")}
+                                <DownloadCloud size={13} /> {t("engines.update")}
                               </button>
                             )}
-                            <button className="btn sm" onClick={() => setLogsFor(m.id)}>
-                              <ScrollText size={14} /> {t("runtime.logs")}
+                            <button
+                              className="btn sm icon-only"
+                              onClick={() => setLogsFor(m.id)}
+                              title={t("runtime.logs")}
+                            >
+                              <ScrollText size={14} />
                             </button>
-                            <button className="btn sm" onClick={() => setFilesFor(m.id)} title={t("models.filesTitle")}>
+                            <button
+                              className="btn sm icon-only"
+                              onClick={() => setFilesFor(m.id)}
+                              title={t("models.filesTitle")}
+                            >
                               <FileText size={14} />
                             </button>
                             <button
-                              className="btn sm"
+                              className="btn sm icon-only"
                               disabled={busy === m.id}
                               onClick={() => removeModel(m)}
                               title={t("common.delete")}
@@ -418,9 +478,9 @@ export default function ModelsPage() {
                   })}
                 </tbody>
               </table>
-            )}
-          </div>
-        </>
+            </div>
+          )}
+        </div>
       )}
 
       {tab === "download" && (

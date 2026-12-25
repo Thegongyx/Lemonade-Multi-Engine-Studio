@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { X, RefreshCw, FileText } from "lucide-react";
 import { api } from "../api";
@@ -34,7 +35,7 @@ export default function ModelFilesModal({ modelId, onClose }: { modelId: string;
   };
   useEffect(load, [modelId]);
 
-  return (
+  return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
@@ -90,6 +91,7 @@ export default function ModelFilesModal({ modelId, onClose }: { modelId: string;
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -263,16 +263,40 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ paths }),
     }),
-  addEngine: (path: string) =>
-    req<{ status: string; id: string; backend: string }>("/engines", {
+  addEngine: (
+    input:
+      | string
+      | {
+          path: string;
+          id?: string;
+          driver?: string;
+          backend?: string;
+          device?: string;
+          architectures?: string[];
+          tensor_types?: string[];
+          env?: Record<string, string>;
+        },
+  ) =>
+    req<{ status: string; id: string; backend: string; driver?: string }>("/engines", {
       method: "POST",
-      body: JSON.stringify({ path }),
+      body: JSON.stringify(typeof input === "string" ? { path: input } : input),
     }),
   // mode "unregister" hides/removes the engine from the list; "delete" also
   // removes its directory from disk.
   deleteEngine: (id: string, mode: "unregister" | "delete" = "unregister") =>
     req<{ status: string }>(`/engines/${encodeURIComponent(id)}?mode=${mode}`, { method: "DELETE" }),
-  updateEngine: (id: string, body: { backend?: string; device?: string; env?: Record<string, string> | null }) =>
+  updateEngine: (
+    id: string,
+    body: {
+      path?: string;
+      driver?: string;
+      backend?: string;
+      device?: string;
+      architectures?: string[] | null;
+      tensor_types?: string[] | null;
+      env?: Record<string, string> | null;
+    },
+  ) =>
     req<{ status: string; id: string }>(`/engines/${encodeURIComponent(id)}`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -320,6 +344,7 @@ export const api = {
         | { model_name?: string; loaded?: boolean; status?: string }
         | null;
       model_loaded?: string | null;
+      version?: string;
     }>("/health"),
   logs: (tail = 200, q = "") =>
     req<{ lines: { timestamp: string; severity: string; tag: string; line: string }[] }>(

@@ -295,44 +295,50 @@ export default function ChatPage() {
   return (
     <>
       <div className="page-head">
-        <h2>{t("chat.title")}</h2>
-        <p>{t("chat.desc")}</p>
+        <div>
+          <h2>{t("chat.title")}</h2>
+          <p>{t("chat.desc")}</p>
+        </div>
       </div>
 
-      <div className="card" style={{ padding: 12 }}>
+      <div className="chat-bar">
         <div className="row" style={{ alignItems: "flex-end" }}>
-          <label className="field" style={{ marginBottom: 0, flex: 1 }}>
+          <label className="field" style={{ marginBottom: 0, flex: 1, minWidth: 220 }}>
             <span>{t("chat.model")}</span>
-            <select value={model} onChange={(e) => setModel(e.target.value)} style={{ height: 38 }}>
+            <select value={model} onChange={(e) => setModel(e.target.value)} style={{ height: 34 }}>
               {selectable.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.id}
+                  {running.has(m.id) ? "● " : ""}{m.id}
                   {running.has(m.id) ? `  (${t("runtime.running")})` : ""}
                 </option>
               ))}
             </select>
           </label>
-          <button className="btn" style={{ height: 38 }} onClick={loadModels}>
-            <RefreshCw size={15} /> {t("common.refresh")}
+          <button className="btn sm" style={{ height: 34 }} onClick={loadModels}>
+            <RefreshCw size={14} /> {t("common.refresh")}
           </button>
           <button
-            className={`btn${showParams ? " primary" : ""}`}
-            style={{ height: 38 }}
+            className={`btn sm${showParams ? " primary" : ""}`}
+            style={{ height: 34 }}
             onClick={() => setShowParams((v) => !v)}
           >
-            <SlidersHorizontal size={15} /> {t("chat.params")}
+            <SlidersHorizontal size={14} /> {t("chat.params")}
           </button>
           <button
-            className="btn"
-            style={{ height: 38 }}
+            className="btn sm icon-only"
+            style={{ height: 34, width: 34 }}
             onClick={() => setMessages([])}
             disabled={messages.length === 0}
             title={t("chat.clear")}
           >
-            <Trash2 size={15} />
+            <Trash2 size={14} />
           </button>
-          <button className="btn" style={{ height: 38 }} onClick={() => setLogsOpen((v) => !v)}>
-            <ScrollText size={15} /> {logsOpen ? t("chat.hideLogs") : t("chat.showLogs")}
+          <button
+            className={`btn sm${logsOpen ? " primary" : ""}`}
+            style={{ height: 34 }}
+            onClick={() => setLogsOpen((v) => !v)}
+          >
+            <ScrollText size={14} /> {logsOpen ? t("chat.hideLogs") : t("chat.showLogs")}
           </button>
         </div>
         {showParams && (
@@ -434,7 +440,7 @@ export default function ChatPage() {
               );
             })}
           </div>
-          {error && <div className="tag err">{error}</div>}
+          {error && <div className="banner err" style={{ marginTop: 8, marginBottom: 0 }}>{error}</div>}
           <div className="row chat-input">
             <textarea
               value={input}

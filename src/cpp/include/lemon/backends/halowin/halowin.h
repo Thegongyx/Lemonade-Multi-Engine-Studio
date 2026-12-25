@@ -48,6 +48,18 @@ inline const BackendDescriptor descriptor = {
          "Concurrent serve slots 1-8 (QWENOX_PARALLEL); slots share the paged KV pool, "
          "each extra slot costs ~0.12 GiB VRAM",
          "HaloWin Options"},
+        {"halowin_moe_a4", "--halowin-moe-a4", "", "STRING",
+         "Prefill 4-bit MoE activation 0-3 (QWENOX_MOE_A4; empty = 3)",
+         "HaloWin Options"},
+        {"halowin_kv_type", "--halowin-kv-type", "", "STRING",
+         "KV encoding bf16|fp16|q8|nvfp4 (QWENOX_KV_TYPE; empty = q8)",
+         "HaloWin Options"},
+        {"halowin_kv_pool_tokens", "--halowin-kv-pool-tokens", "", "STRING",
+         "KV page pool tokens (QWENOX_KV_POOL_TOKENS; empty = slots x ctx)",
+         "HaloWin Options"},
+        {"halowin_reasoning_effort", "--halowin-reasoning-effort", "", "STRING",
+         "Default thinking effort off|low|medium|xhigh for requests that omit it (empty = engine default)",
+         "HaloWin Options"},
     },
     /*support*/ {
         {"win", {"windows"}, {{"amd_gpu", {"gfx1151"}}}, "AMD Radeon 8060S / Strix Halo (gfx1151)"},
@@ -68,7 +80,9 @@ inline const BackendDescriptor descriptor = {
     /*config_extra*/    {{"halowin_models_dir", ""}, {"halowin_bin_dir", ""},
                          {"halowin_args", ""}, {"halowin_engine_args", ""},
                          {"halowin_prefill_chunk", ""}, {"halowin_mtp_gamma", ""},
-                         {"halowin_parallel", ""}},
+                         {"halowin_parallel", ""}, {"halowin_moe_a4", ""},
+                         {"halowin_kv_type", ""}, {"halowin_kv_pool_tokens", ""},
+                         {"halowin_reasoning_effort", ""}},
 };
 
 }  // namespace halowin

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { api, type EngineParam } from "../api";
@@ -45,7 +46,7 @@ export default function ParamsModal({ engineId, engineLabel, onClose, onAdd }: P
       return next;
     });
 
-  return (
+  return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
@@ -115,6 +116,7 @@ export default function ParamsModal({ engineId, engineLabel, onClose, onAdd }: P
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

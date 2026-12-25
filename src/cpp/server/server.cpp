@@ -7218,40 +7218,146 @@ void Server::handle_engine_add(const httplib::Request& req, httplib::Response& r
             res.set_content(nlohmann::json{{"error", "Missing 'path'"}}.dump(), "application/json");
             return;
         }
-        std::error_code ec;
-        std::filesystem::path p = lemon::utils::path_from_utf8(raw);
-#ifdef _WIN32
-        const std::string exe_name = "llama-server.exe";
-#else
-        const std::string exe_name = "llama-server";
-#endif
-        std::filesystem::path exe;
-        std::filesystem::path dir;
-        if (std::filesystem::is_directory(p, ec)) {
-            exe = p / exe_name;
-            dir = p;
-        } else if (p.filename().string() == exe_name && std::filesystem::exists(p, ec)) {
-            exe = p;
-            dir = p.parent_path();
-        }
-        if (exe.empty() || !std::filesystem::exists(exe, ec)) {
+        std::string driver = body.value("driver", std::string(""));
+        if (!driver.empty() && driver != "llamacpp" && driver != "gufo" && driver != "halowin") {
             res.status = 400;
             res.set_content(
-                nlohmann::json{{"error", "No " + exe_name + " found in: " + raw}}.dump(),
+                nlohmann::json{{"error", "Invalid 'driver': must be 'llamacpp', 'gufo', or 'halowin'"}}.dump(),
                 "application/json");
             return;
         }
-        const std::string name = lemon::utils::path_to_utf8(dir.filename());
-        std::string backend = "cpu";
-        if (std::filesystem::exists(dir / "ggml-hip.dll", ec) ||
-            std::filesystem::exists(dir / "amdhip64_7.dll", ec)) {
-            backend = "rocm";
-        } else if (std::filesystem::exists(dir / "ggml-vulkan.dll", ec)) {
-            backend = "vulkan";
+
+        std::error_code ec;
+        std::filesystem::path p = lemon::utils::path_from_utf8(raw);
+#ifdef _WIN32
+        const std::string llama_exe = "llama-server.exe";
+        const std::string gufo_exe = "gufo.exe";
+        const std::string halowin_exe = "qwenox-win.exe";
+#else
+        const std::string llama_exe = "llama-server";
+        const std::string gufo_exe = "gufo";
+        const std::string halowin_exe = "qwenox-win";
+#endif
+        auto infer_driver_from_name = [](const std::string& fname) -> std::string {
+            std::string lower = fname;
+            std::transform(lower.begin(), lower.end(), lower.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (lower == "gufo.exe" || lower == "gufo") return "gufo";
+            if (lower == "qwenox-win.exe" || lower == "qwenox-win" || lower == "qwenox-engine-win.exe") {
+                return "halowin";
+            }
+            return "llamacpp";
+        };
+
+        std::filesystem::path exe;
+        std::filesystem::path dir;
+        if (std::filesystem::is_regular_file(p, ec)) {
+            exe = p;
+            dir = p.parent_path();
+            if (driver.empty()) {
+                driver = infer_driver_from_name(lemon::utils::path_to_utf8(p.filename()));
+            }
+        } else if (std::filesystem::is_directory(p, ec)) {
+            dir = p;
+            if (!driver.empty()) {
+                const std::string wanted = driver == "gufo" ? gufo_exe
+                                         : driver == "halowin" ? halowin_exe
+                                         : llama_exe;
+                if (std::filesystem::exists(p / wanted, ec)) {
+                    exe = p / wanted;
+                }
+            } else {
+                const std::vector<std::pair<std::string, std::string>> probes = {
+                    {llama_exe, "llamacpp"},
+                    {gufo_exe, "gufo"},
+                    {halowin_exe, "halowin"},
+                };
+                for (const auto& [cand_name, cand_driver] : probes) {
+                    if (std::filesystem::exists(p / cand_name, ec)) {
+                        exe = p / cand_name;
+                        driver = cand_driver;
+                        break;
+                    }
+                }
+            }
         }
+        if (exe.empty() || !std::filesystem::exists(exe, ec)) {
+            const std::string expected = driver == "gufo" ? gufo_exe
+                                       : driver == "halowin" ? halowin_exe
+                                       : driver == "llamacpp" ? llama_exe
+                                       : (llama_exe + " / " + gufo_exe + " / " + halowin_exe);
+            res.status = 400;
+            res.set_content(
+                nlohmann::json{{"error", "No matching executable (" + expected + ") found in: " + raw}}.dump(),
+                "application/json");
+            return;
+        }
+        if (driver.empty()) driver = "llamacpp";
+
+        std::string name = body.value("id", std::string(""));
+        if (name.empty()) {
+            name = lemon::utils::path_to_utf8(dir.filename());
+            if (name.empty()) name = lemon::utils::path_to_utf8(exe.stem());
+        }
+
+        std::string backend = body.value("backend", std::string(""));
+        if (backend.empty()) {
+            if (driver == "gufo" || driver == "halowin") {
+                backend = "rocm";
+            } else if (std::filesystem::exists(dir / "ggml-hip.dll", ec) ||
+                       std::filesystem::exists(dir / "amdhip64_7.dll", ec)) {
+                backend = "rocm";
+            } else if (std::filesystem::exists(dir / "ggml-vulkan.dll", ec)) {
+                backend = "vulkan";
+            } else {
+                backend = "cpu";
+            }
+        }
+        const std::string device = body.value("device", std::string(""));
         nlohmann::json entry = {{"path", lemon::utils::path_to_utf8(exe)},
                                 {"backend", backend},
-                                {"device", ""}};
+                                {"device", device}};
+        if (driver != "llamacpp") {
+            entry["driver"] = driver;
+        }
+        auto copy_string_array = [&](const char* key) -> bool {
+            if (!body.contains(key) || body[key].is_null()) return true;
+            if (!body[key].is_array()) {
+                res.status = 400;
+                res.set_content(
+                    nlohmann::json{{"error", std::string("'") + key + "' must be an array of strings"}}.dump(),
+                    "application/json");
+                return false;
+            }
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& item : body[key]) {
+                if (!item.is_string()) {
+                    res.status = 400;
+                    res.set_content(
+                        nlohmann::json{{"error", std::string("'") + key + "' must contain only strings"}}.dump(),
+                        "application/json");
+                    return false;
+                }
+                const std::string val = item.get<std::string>();
+                if (!val.empty()) arr.push_back(val);
+            }
+            if (!arr.empty()) entry[key] = arr;
+            return true;
+        };
+        if (!copy_string_array("architectures") || !copy_string_array("tensor_types")) {
+            return;
+        }
+        if (body.contains("env") && !body["env"].is_null()) {
+            if (!body["env"].is_object()) {
+                res.status = 400;
+                res.set_content(
+                    nlohmann::json{{"error", "'env' must be an object or null"}}.dump(),
+                    "application/json");
+                return;
+            }
+            if (!body["env"].empty()) entry["env"] = body["env"];
+        }
+
         if (auto* cfg = RuntimeConfig::global()) {
             // RuntimeConfig replaces a backend sub-key wholesale, so send the whole map;
             // {name: entry} alone would drop every other engine from the in-memory config.
@@ -7286,7 +7392,7 @@ void Server::handle_engine_add(const httplib::Request& req, httplib::Response& r
             }
         }
         res.set_content(
-            nlohmann::json{{"status", "success"}, {"id", name}, {"backend", backend}}.dump(),
+            nlohmann::json{{"status", "success"}, {"id", name}, {"backend", backend}, {"driver", driver}}.dump(),
             "application/json");
     } catch (const std::exception& e) {
         LOG(ERROR, "Server") << "ERROR in handle_engine_add: " << e.what() << std::endl;
@@ -7353,11 +7459,77 @@ void Server::handle_engine_update(const httplib::Request& req, httplib::Response
 
         nlohmann::json engines = section["custom_engines"];
         nlohmann::json& entry = engines[id];
+        if (body.contains("path")) {
+            if (!body["path"].is_string() || body["path"].get<std::string>().empty()) {
+                res.status = 400;
+                res.set_content(
+                    nlohmann::json{{"error", "'path' must be a non-empty string"}}.dump(),
+                    "application/json");
+                return;
+            }
+            entry["path"] = body["path"];
+        }
+        if (body.contains("driver")) {
+            if (body["driver"].is_null()) {
+                entry.erase("driver");
+            } else if (body["driver"].is_string()) {
+                const std::string d = body["driver"].get<std::string>();
+                if (d.empty() || d == "llamacpp") {
+                    entry.erase("driver");
+                } else if (d == "gufo" || d == "halowin") {
+                    entry["driver"] = d;
+                } else {
+                    res.status = 400;
+                    res.set_content(
+                        nlohmann::json{{"error", "Invalid 'driver': must be 'llamacpp', 'gufo', or 'halowin'"}}.dump(),
+                        "application/json");
+                    return;
+                }
+            } else {
+                res.status = 400;
+                res.set_content(
+                    nlohmann::json{{"error", "'driver' must be a string or null"}}.dump(),
+                    "application/json");
+                return;
+            }
+        }
         if (body.contains("backend") && body["backend"].is_string()) {
             entry["backend"] = body["backend"];
         }
         if (body.contains("device") && body["device"].is_string()) {
             entry["device"] = body["device"];
+        }
+        auto update_string_array = [&](const char* key) -> bool {
+            if (!body.contains(key)) return true;
+            if (body[key].is_null()) {
+                entry.erase(key);
+                return true;
+            }
+            if (!body[key].is_array()) {
+                res.status = 400;
+                res.set_content(
+                    nlohmann::json{{"error", std::string("'") + key + "' must be an array of strings or null"}}.dump(),
+                    "application/json");
+                return false;
+            }
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& item : body[key]) {
+                if (!item.is_string()) {
+                    res.status = 400;
+                    res.set_content(
+                        nlohmann::json{{"error", std::string("'") + key + "' must contain only strings"}}.dump(),
+                        "application/json");
+                    return false;
+                }
+                const std::string val = item.get<std::string>();
+                if (!val.empty()) arr.push_back(val);
+            }
+            if (arr.empty()) entry.erase(key);
+            else entry[key] = arr;
+            return true;
+        };
+        if (!update_string_array("architectures") || !update_string_array("tensor_types")) {
+            return;
         }
         if (body.contains("env")) {
             // An object replaces the engine env wholesale; null clears it.

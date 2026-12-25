@@ -1,26 +1,22 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Save, Plug, Sun, Moon, TreePine, Film } from "lucide-react";
+import { Save, Plug, Sun, Moon, Globe } from "lucide-react";
 import { api } from "../api";
+import { useUiStore } from "../store/uiStore";
 
 export default function SettingsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { theme, setTheme } = useUiStore();
   const [apiKey, setApiKey] = useState(localStorage.getItem("apiKey") || "lemonade");
   const [baseUrl, setBaseUrl] = useState(localStorage.getItem("serverBaseUrl") || "");
-  const [theme, setTheme] = useState(localStorage.getItem("theme") || "dark");
   const [testMsg, setTestMsg] = useState("");
+  const [testOk, setTestOk] = useState<boolean | null>(null);
   const [testing, setTesting] = useState(false);
   const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
 
   const save = () => {
     localStorage.setItem("apiKey", apiKey.trim() || "lemonade");
     localStorage.setItem("serverBaseUrl", baseUrl.trim());
-    localStorage.setItem("theme", theme);
-    document.documentElement.setAttribute("data-theme", theme);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
   };
@@ -28,24 +24,35 @@ export default function SettingsPage() {
   const test = async () => {
     setTesting(true);
     setTestMsg("");
+    setTestOk(null);
     try {
       const h = await api.health();
-      setTestMsg(`${t("settings.connected")} · ${(h as { version?: string }).version || ""}`);
+      setTestOk(true);
+      setTestMsg(`${t("settings.connected")}${h.version ? ` · v${h.version}` : ""}`);
     } catch (e) {
+      setTestOk(false);
       setTestMsg(`${t("settings.failed")}: ${String(e)}`);
     } finally {
       setTesting(false);
     }
   };
 
+  const setLang = (lang: "zh" | "en") => {
+    i18n.changeLanguage(lang);
+    localStorage.setItem("lang", lang);
+  };
+
   return (
     <>
       <div className="page-head">
-        <h2>{t("settings.title")}</h2>
-        <p>{t("settings.desc")}</p>
+        <div>
+          <h2>{t("settings.title")}</h2>
+          <p>{t("settings.desc")}</p>
+        </div>
       </div>
 
-      <div className="card">
+      <div className="card" style={{ maxWidth: 680 }}>
+        <h3>{t("settings.connectionSection")}</h3>
         <label className="field">
           <span>{t("settings.apiKey")}</span>
           <input
@@ -69,33 +76,74 @@ export default function SettingsPage() {
           <div className="hint">{t("settings.baseUrlHint")}</div>
         </label>
 
-        <label className="field">
-          <span>{t("settings.theme")}</span>
+        <div className="row between" style={{ marginTop: 12 }}>
           <div className="row">
-            <button className={`btn sm${theme === "light" ? " primary" : ""}`} onClick={() => setTheme("light")}>
-              <Sun size={14} /> {t("settings.light")}
+            <button className="btn sm" onClick={test} disabled={testing}>
+              <Plug size={14} /> {t("settings.test")}
             </button>
-            <button className={`btn sm${theme === "dark" ? " primary" : ""}`} onClick={() => setTheme("dark")}>
-              <Moon size={14} /> {t("settings.dark")}
-            </button>
-            <button className={`btn sm${theme === "nordic" ? " primary" : ""}`} onClick={() => setTheme("nordic")}>
-              <TreePine size={14} /> {t("settings.nordic")}
-            </button>
-            <button className={`btn sm${theme === "film" ? " primary" : ""}`} onClick={() => setTheme("film")}>
-              <Film size={14} /> {t("settings.film")}
-            </button>
+            {testMsg && (
+              <span className={`tag ${testOk ? "ok" : "err"}`}>{testMsg}</span>
+            )}
           </div>
-        </label>
-
-        <div className="row between" style={{ marginTop: 8 }}>
-          <button className="btn" onClick={test} disabled={testing}>
-            <Plug size={15} /> {t("settings.test")}
+          <button className="btn primary sm" onClick={save}>
+            <Save size={14} /> {saved ? t("common.copied") : t("common.save")}
           </button>
-          <div className="row">
-            {testMsg && <span className="mono">{testMsg}</span>}
-            <button className="btn primary" onClick={save}>
-              <Save size={15} /> {saved ? t("common.copied") : t("common.save")}
-            </button>
+        </div>
+      </div>
+
+      <div className="card" style={{ maxWidth: 680 }}>
+        <h3>{t("settings.appearanceSection")}</h3>
+        <div className="cfg-row">
+          <div className="cfg-label">
+            <strong style={{ fontSize: 13 }}>{t("settings.theme")}</strong>
+            <div className="hint">{t("settings.themeHint")}</div>
+          </div>
+          <div className="cfg-input" style={{ alignItems: "flex-end" }}>
+            <div className="theme-switch">
+              <button
+                className={`sub-tab${theme === "dark" ? " active" : ""}`}
+                onClick={() => setTheme("dark")}
+              >
+                <span className="row nowrap" style={{ gap: 5 }}>
+                  <Moon size={13} /> {t("settings.dark")}
+                </span>
+              </button>
+              <button
+                className={`sub-tab${theme === "light" ? " active" : ""}`}
+                onClick={() => setTheme("light")}
+              >
+                <span className="row nowrap" style={{ gap: 5 }}>
+                  <Sun size={13} /> {t("settings.light")}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="cfg-row">
+          <div className="cfg-label">
+            <strong style={{ fontSize: 13 }}>{t("common.language")}</strong>
+            <div className="hint">{t("settings.languageHint")}</div>
+          </div>
+          <div className="cfg-input" style={{ alignItems: "flex-end" }}>
+            <div className="theme-switch">
+              <button
+                className={`sub-tab${i18n.language.startsWith("zh") ? " active" : ""}`}
+                onClick={() => setLang("zh")}
+              >
+                <span className="row nowrap" style={{ gap: 5 }}>
+                  <Globe size={13} /> 中文
+                </span>
+              </button>
+              <button
+                className={`sub-tab${!i18n.language.startsWith("zh") ? " active" : ""}`}
+                onClick={() => setLang("en")}
+              >
+                <span className="row nowrap" style={{ gap: 5 }}>
+                  <Globe size={13} /> English
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
