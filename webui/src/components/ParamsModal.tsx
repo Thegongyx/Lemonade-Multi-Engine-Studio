@@ -67,7 +67,7 @@ export default function ParamsModal({ engineId, engineLabel, onClose, onAdd }: P
             style={{ marginBottom: 10 }}
           />
           {loading && <div className="hint">{t("common.loading")}</div>}
-          {error && <div className="tag err">{error}</div>}
+          {error && <div className="banner err">{error}</div>}
           {!loading && !error && (
             <table>
               <thead>

@@ -163,8 +163,14 @@ export default function RuntimePage() {
     setSaving(true);
     setError("");
     try {
+      const baseline = draftFromConfig(cfg);
       const changes: Json = {};
-      for (const f of FIELDS) setPath(changes, f.key, coerce(f, draft[f.key] ?? ""));
+      for (const f of FIELDS) {
+        if (draft[f.key] !== baseline[f.key]) {
+          setPath(changes, f.key, coerce(f, draft[f.key] ?? ""));
+        }
+      }
+      if (Object.keys(changes).length === 0) return;
       await api.setConfig(changes);
       notify(t("runtime.savedSettings"));
       loadConfig();
@@ -187,7 +193,8 @@ export default function RuntimePage() {
     }
   };
 
-  const endpoint = `${location.origin}/v1`;
+  const endpointBase = (localStorage.getItem("serverBaseUrl") || "").trim().replace(/\/$/, "") || location.origin;
+  const endpoint = `${endpointBase}/v1`;
   const copy = async () => {
     await navigator.clipboard.writeText(endpoint);
     setCopied(true);
@@ -278,7 +285,7 @@ export default function RuntimePage() {
                       </td>
                       <td className="col-actions">
                         <div className="row">
-                          <button className="btn sm" onClick={() => navigate("/chat")}>
+                          <button className="btn sm" onClick={() => navigate(`/chat?model=${encodeURIComponent(name)}`)}>
                             <MessageSquare size={13} /> {t("nav.chat")}
                           </button>
                           <button className="btn sm" onClick={() => setLogsFor(name)}>

@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Save, Plug, Sun, Moon, Globe } from "lucide-react";
-import { api } from "../api";
 import { useUiStore } from "../store/uiStore";
 
 export default function SettingsPage() {
@@ -26,7 +25,16 @@ export default function SettingsPage() {
     setTestMsg("");
     setTestOk(null);
     try {
-      const h = await api.health();
+      const base = baseUrl.trim().replace(/\/$/, "");
+      const key = apiKey.trim() || "lemonade";
+      const res = await fetch(`${base}/api/v1/health`, {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`${res.status} ${res.statusText}${text ? `: ${text}` : ""}`);
+      }
+      const h = (await res.json()) as { version?: string };
       setTestOk(true);
       setTestMsg(`${t("settings.connected")}${h.version ? ` · v${h.version}` : ""}`);
     } catch (e) {
@@ -86,7 +94,7 @@ export default function SettingsPage() {
             )}
           </div>
           <button className="btn primary sm" onClick={save}>
-            <Save size={14} /> {saved ? t("common.copied") : t("common.save")}
+            <Save size={14} /> {saved ? t("common.saved") : t("common.save")}
           </button>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import { Send, ScrollText, X, RefreshCw, Square, Trash2, SlidersHorizontal } from "lucide-react";
 import { api, apiUrl, type ModelInfo, type ModelTelemetry, type Stats } from "../api";
 import MarkdownContent from "../components/MarkdownContent";
@@ -84,6 +85,8 @@ function StatLine({ s }: { s: ModelTelemetry }) {
 
 export default function ChatPage() {
   const { t } = useTranslation();
+  const [searchParams] = useSearchParams();
+  const requestedModel = searchParams.get("model") || "";
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [running, setRunning] = useState<Set<string>>(new Set());
   const [model, setModel] = useState("");
@@ -140,8 +143,12 @@ export default function ChatPage() {
       setModels(list);
       const local = list.filter((m) => m.downloaded !== false);
       const candidates = local.length > 0 ? local : list;
-      // Keep an explicit user choice; otherwise prefer a loaded model.
-      setModel((cur) => cur || runningNames[0] || candidates[0]?.id || "");
+      // Keep an explicit user choice; otherwise honor ?model=, then a loaded model.
+      setModel((cur) => {
+        if (cur) return cur;
+        if (requestedModel && list.some((m) => m.id === requestedModel)) return requestedModel;
+        return runningNames[0] || candidates[0]?.id || "";
+      });
     } catch (e) {
       setError(String(e));
     }
@@ -149,6 +156,19 @@ export default function ChatPage() {
   };
   useEffect(() => {
     loadModels();
+  }, []);
+
+  useEffect(() => {
+    if (requestedModel) {
+      setModel(requestedModel);
+    }
+  }, [requestedModel]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -188,7 +208,14 @@ export default function ChatPage() {
       const sys = systemPrompt.trim()
         ? [{ role: "system", content: systemPrompt.trim() }]
         : [];
-      const apiMessages = [...sys, ...history.map((m) => ({ role: m.role, content: m.content }))];
+      const apiMessages = [
+        ...sys,
+        ...history.map((m) =>
+          m.role === "assistant" && m.reasoning && m.reasoning.trim()
+            ? { role: m.role, content: m.content, reasoning_content: m.reasoning }
+            : { role: m.role, content: m.content },
+        ),
+      ];
       const body: Record<string, unknown> = { model: sentModel, messages: apiMessages, stream: true };
       const temp = Number(temperature);
       if (temperature.trim() !== "" && Number.isFinite(temp)) body.temperature = temp;

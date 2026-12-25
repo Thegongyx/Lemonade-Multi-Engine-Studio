@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pause, X } from "lucide-react";
+import { Pause, Play, X } from "lucide-react";
 import { api, type DownloadJob } from "../api";
 
 const fmt = (n?: number) => {
@@ -65,10 +65,25 @@ export default function DownloadProgress({
     }
   };
 
+  const resume = async (j: DownloadJob) => {
+    try {
+      setError("");
+      if (j.type === "backend" && j.model_name && j.model_name.includes(":")) {
+        const [recipe, backend] = j.model_name.split(":", 2);
+        await api.installBackend(recipe, backend);
+      } else if (j.model_name) {
+        await api.pull({ model: j.model_name });
+      }
+      poll();
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
   return (
     <div className="card">
       <h3>{t("dl.title")}</h3>
-      {error && <div className="tag err">{error}</div>}
+      {error && <div className="banner err">{error}</div>}
       <div className="dl-list">
         {rows.map((j) => {
           const pct = Math.max(0, Math.min(100, Math.round(j.percent ?? 0)));
@@ -102,9 +117,16 @@ export default function DownloadProgress({
                       </button>
                     </>
                   ) : (
-                    <button className="btn sm" title={t("dl.remove")} onClick={() => act(j.id, "remove")}>
-                      <X size={13} />
-                    </button>
+                    <>
+                      {j.status === "paused" && j.model_name && (
+                        <button className="btn sm primary" title={t("dl.resume")} onClick={() => resume(j)}>
+                          <Play size={13} />
+                        </button>
+                      )}
+                      <button className="btn sm" title={t("dl.remove")} onClick={() => act(j.id, "remove")}>
+                        <X size={13} />
+                      </button>
+                    </>
                   )}
                 </span>
               </div>

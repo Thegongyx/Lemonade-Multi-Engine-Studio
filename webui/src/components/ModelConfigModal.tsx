@@ -63,6 +63,7 @@ export default function ModelConfigModal({
   const [tab, setTab] = useState<"engine" | "lifecycle">("engine");
   const [engine, setEngine] = useState("");
   const [ctxSize, setCtxSize] = useState("");
+  const [defaultCtxSize, setDefaultCtxSize] = useState("");
 
   // Per-driver isolated state so switching engines never loses unsaved edits.
   const [llamacppArgs, setLlamacppArgs] = useState("");
@@ -129,8 +130,10 @@ export default function ModelConfigModal({
       setEngine(eng);
 
       const cs = saved.ctx_size !== undefined ? Number(saved.ctx_size) : Number(eff.ctx_size);
-      // Show effective ctx_size when saved is set, else keep blank if equal to default? Show saved if present.
+      // Show effective ctx_size when saved is set, else show the resolved default as placeholder.
       setCtxSize(saved.ctx_size !== undefined && Number.isFinite(cs) && cs > 0 ? String(cs) : "");
+      const defCs = Number(dflt.ctx_size ?? eff.ctx_size);
+      setDefaultCtxSize(Number.isFinite(defCs) && defCs > 0 ? String(defCs) : "");
 
       setLlamacppArgs(String(eff.llamacpp_args ?? ""));
       const savedEnv = String(saved.llamacpp_env ?? eff.llamacpp_env ?? "");
@@ -398,7 +401,11 @@ export default function ModelConfigModal({
                     className="mono"
                     value={ctxSize}
                     onChange={(e) => setCtxSize(e.target.value.replace(/[^0-9]/g, ""))}
-                    placeholder={t("models.ctxSizePlaceholder")}
+                    placeholder={
+                      defaultCtxSize
+                        ? t("models.ctxSizeDefaultVal", { value: defaultCtxSize })
+                        : t("models.ctxSizePlaceholder")
+                    }
                   />
                   <div className="hint">{t("models.ctxSizeHint")}</div>
                 </label>

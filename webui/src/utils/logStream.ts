@@ -79,6 +79,9 @@ export function useLogStream(enabled: boolean, cap = 1000) {
         }
       };
       ws.onclose = () => {
+        // Clear last seq on disconnect so reconnecting after a server restart
+        // fetches a fresh snapshot instead of asking past the new seq counter.
+        seqRef.current = undefined;
         setConnected(false);
         schedule();
       };

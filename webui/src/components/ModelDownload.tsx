@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Search, DownloadCloud, ChevronDown, ChevronRight } from "lucide-react";
 import { api } from "../api";
@@ -38,6 +38,7 @@ export default function ModelDownload({ onPulled }: { onPulled?: () => void }) {
   const [variants, setVariants] = useState<VariantsResponse | null>(null);
   const [variantsLoading, setVariantsLoading] = useState(false);
   const [pulling, setPulling] = useState<string | null>(null);
+  const reqIdRef = useRef(0);
   // Per-variant registration names, keyed "<repo>:<variant>". Prefilled with a
   // variant-aware default so two quantizations of one repo cannot collide under
   // the same name; the user can still override any of them before pulling.
@@ -79,17 +80,29 @@ export default function ModelDownload({ onPulled }: { onPulled?: () => void }) {
 
   const toggleVariants = (repo: string) => {
     if (expanded === repo) {
+      reqIdRef.current += 1;
       setExpanded(null);
+      setVariantsLoading(false);
       return;
     }
+    const reqId = ++reqIdRef.current;
     setExpanded(repo);
     setVariants(null);
     setVariantsLoading(true);
     api
       .pullVariants(repo, source)
-      .then((r) => setVariants(r as VariantsResponse))
-      .catch((e) => setVariants({ error: String(e) }))
-      .finally(() => setVariantsLoading(false));
+      .then((r) => {
+        if (reqId !== reqIdRef.current) return;
+        setVariants(r as VariantsResponse);
+      })
+      .catch((e) => {
+        if (reqId !== reqIdRef.current) return;
+        setVariants({ error: String(e) });
+      })
+      .finally(() => {
+        if (reqId !== reqIdRef.current) return;
+        setVariantsLoading(false);
+      });
   };
 
   const doPull = async (repo: string, variantName: string, requestedName: string) => {
@@ -143,7 +156,7 @@ export default function ModelDownload({ onPulled }: { onPulled?: () => void }) {
           <Search size={15} /> {t("download.searchBtn")}
         </button>
       </div>
-      {error && <div className="tag err">{error}</div>}
+      {error && <div className="banner err">{error}</div>}
       {loading && <div className="hint">{t("common.loading")}</div>}
       {!loading && results.length === 0 && <div className="hint">{t("download.hint")}</div>}
       {results.length > 0 && (
@@ -153,7 +166,7 @@ export default function ModelDownload({ onPulled }: { onPulled?: () => void }) {
               <th style={{ width: 30 }} />
               <th>{t("download.repo")}</th>
               <th>GGUF</th>
-              <th>{t("download.size")}</th>
+              <th>{t("download.downloads")}</th>
             </tr>
           </thead>
           <tbody>
@@ -177,7 +190,10 @@ export default function ModelDownload({ onPulled }: { onPulled?: () => void }) {
                       <td />
                       <td colSpan={3}>
                         {variantsLoading && <div className="hint">{t("common.loading")}</div>}
-                        {variants?.error && <div className="tag err">{variants.error}</div>}
+                        {variants?.error && <div className="banner err">{variants.error}</div>}
+                        {!variantsLoading && variants && !variants.error && (variants.variants?.length ?? 0) === 0 && (
+                          <div className="hint">{t("download.noVariants")}</div>
+                        )}
                         {variants && !variants.error && (variants.variants?.length ?? 0) > 0 && (
                           <table>
                             <thead>

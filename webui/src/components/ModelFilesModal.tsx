@@ -49,7 +49,7 @@ export default function ModelFilesModal({ modelId, onClose }: { modelId: string;
         </div>
         <div className="modal-body">
           {loading && <div className="hint">{t("common.loading")}</div>}
-          {error && <div className="tag err">{error}</div>}
+          {error && <div className="banner err">{error}</div>}
           {!loading && !error && files.length === 0 && <div className="hint">{t("common.empty")}</div>}
           {!loading && files.length > 0 && (
             <table>
