@@ -3,7 +3,7 @@
 ; Requires Inno Setup 6 (ISCC.exe).
 
 #define AppName "Lemonade Multi-Engine Studio"
-#define AppVersion "0.5.2"
+#define AppVersion "0.6.0"
 #define AppExe "LemonadeMultiEngineStudio.exe"
 
 [Setup]
