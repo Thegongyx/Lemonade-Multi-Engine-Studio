@@ -10,7 +10,6 @@
 #include <unordered_map>
 
 #include "lemon/backends/backend_descriptor_registry.h"
-#include "lemon/llamacpp_architectures_generated.h"
 #include "lemon/model_types.h"
 #include "lemon/model_registry.h"
 #include "lemon/utils/http_client.h"
@@ -595,12 +594,8 @@ std::string llamacpp_gguf_incompatibility(
         return "GGUF metadata does not declare a model architecture";
     }
 
-    const std::string architecture = architecture_it->get<std::string>();
-    if (!llamacpp_architecture_is_supported_by_all_backends(architecture)) {
-        return "GGUF architecture '" + architecture +
-               "' is not supported by Lemonade's shipped llama.cpp backends";
-    }
-
+    // LMES supports custom/newer llama.cpp engines, so do not block GGUF
+    // architectures absent from the shipped backends' generated whitelist.
     return {};
 }
 

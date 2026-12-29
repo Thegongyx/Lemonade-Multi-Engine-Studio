@@ -85,12 +85,10 @@ int main() {
         const nlohmann::json untagged_image = {
             {"gguf", {{"architecture", "krea2"}, {"total", 1}}},
         };
-        const std::string error = lemon::llamacpp_gguf_incompatibility(
-            untagged_image, "huggingface");
-        result.expect("unsupported GGUF architecture is rejected",
-                      error.find("krea2") != std::string::npos &&
-                          error.find("not supported") != std::string::npos,
-                      "error was: " + error);
+        result.expect("new/custom GGUF architecture is allowed",
+                      lemon::llamacpp_gguf_incompatibility(
+                          untagged_image, "huggingface").empty(),
+                      "unexpected architecture error");
     }
 
     {
