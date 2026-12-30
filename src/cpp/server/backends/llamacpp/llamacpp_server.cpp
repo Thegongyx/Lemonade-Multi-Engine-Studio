@@ -345,6 +345,45 @@ static std::string resolve_llamacpp_runtime_args(const ModelInfo& model_info,
     return append_runtime_arg_defaults(custom_args, defaults);
 }
 
+static void ensure_preserve_thinking_kwarg(std::vector<std::string>& args) {
+    constexpr const char* kFlag = "--chat-template-kwargs";
+    constexpr const char kPrefix[] = "--chat-template-kwargs=";
+    constexpr size_t kPrefixLen = sizeof(kPrefix) - 1;
+    bool found = false;
+
+    auto inject = [](const std::string& raw, std::string& out) -> bool {
+        json parsed = json::parse(raw, nullptr, false);
+        if (!parsed.is_object() || parsed.contains("preserve_thinking")) {
+            return false;
+        }
+        parsed["preserve_thinking"] = true;
+        out = parsed.dump();
+        return true;
+    };
+
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == kFlag && i + 1 < args.size()) {
+            found = true;
+            std::string updated;
+            if (inject(args[i + 1], updated)) {
+                args[i + 1] = std::move(updated);
+            }
+            ++i;
+        } else if (args[i].rfind(kPrefix, 0) == 0) {
+            found = true;
+            std::string updated;
+            if (inject(args[i].substr(kPrefixLen), updated)) {
+                args[i] = std::string(kPrefix) + updated;
+            }
+        }
+    }
+
+    if (!found) {
+        args.push_back(kFlag);
+        args.push_back(R"({"preserve_thinking":true})");
+    }
+}
+
 static std::string trim_version_prefix(const std::string& version) {
     if (!version.empty() && version[0] == 'v') {
         return version.substr(1);
@@ -839,6 +878,10 @@ void LlamaCppServer::load(const std::string& model_name,
         LOG(DEBUG, "LlamaCpp") << "Adding custom arguments: " << llamacpp_args << std::endl;
         std::vector<std::string> custom_args_vec = parse_custom_args(llamacpp_args);
         args.insert(args.end(), custom_args_vec.begin(), custom_args_vec.end());
+    }
+
+    if (!supports_embeddings && !supports_reranking) {
+        ensure_preserve_thinking_kwarg(args);
     }
 
     LOG(INFO, "LlamaCpp") << "Starting llama-server..." << std::endl;

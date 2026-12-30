@@ -18,5 +18,11 @@
   },
   "qwen35moe": {
     "llamacpp_args": "--temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.00 --repeat-penalty 1.0 --chat-template-kwargs {\"preserve_thinking\":true}"
+  },
+  "qwen4": {
+    "llamacpp_args": "--chat-template-kwargs {\"preserve_thinking\":true}"
+  },
+  "qwen4exp": {
+    "llamacpp_args": "--chat-template-kwargs {\"preserve_thinking\":true}"
   }
 }

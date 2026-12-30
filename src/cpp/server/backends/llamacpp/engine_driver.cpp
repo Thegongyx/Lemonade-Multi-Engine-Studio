@@ -388,6 +388,10 @@ std::vector<std::string> build_gufo_args(const GufoLaunchSpec& spec) {
         args.insert(args.end(), {"--think", spec.think});
     }
 
+    // Explicitly preserve thinking across multi-turn conversations by default.
+    // Placed before extra_args so a user-supplied --preserve-thinking still wins.
+    args.insert(args.end(), {"--preserve-thinking", "on"});
+
     const std::vector<std::string> extra = lemon::utils::parse_custom_args(spec.extra_args);
     args.insert(args.end(), extra.begin(), extra.end());
     return args;

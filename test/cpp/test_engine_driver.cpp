@@ -122,6 +122,8 @@ int main() {
     expect(value_after(args, "--speculative") == "mtp", "--speculative carries the mode");
     expect(value_after(args, "--mtp-model") == spec.draft_path, "--mtp-model carries the draft");
     expect(value_after(args, "--think") == "off", "--think carries the reasoning default");
+    expect(value_after(args, "--preserve-thinking") == "on",
+           "--preserve-thinking defaults to on");
     expect(value_after(args, "--sessions") == "2", "--sessions carries the slot count");
     expect(contains(args, "--prompt-lookup"), "extra arguments are appended");
     expect(value_after(args, "--max-request-bytes") == "33554432",
@@ -143,6 +145,8 @@ int main() {
     const std::vector<std::string> minimal_args = build_gufo_args(minimal);
     expect(!contains(minimal_args, "--context"), "an auto ctx_size is omitted (native context)");
     expect(!contains(minimal_args, "--speculative"), "no label means autoregressive");
+    expect(value_after(minimal_args, "--preserve-thinking") == "on",
+           "minimal spec also defaults --preserve-thinking to on");
 
     // --- reserved flags ----------------------------------------------------
     for (const char* flag : {"--port", "--host", "--model", "--served-model-name",

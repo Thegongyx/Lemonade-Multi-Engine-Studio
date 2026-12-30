@@ -670,38 +670,46 @@ void HalowinServer::load(const std::string& model_name,
         api_args.push_back("--tokenizer");
         api_args.push_back(tokenizer_arg);
     }
-    // Thinking effort is an API-side request field, so it cannot ride on the
-    // engine command line. Point the front-end at an overrides file with mode
-    // "default": requests that omit reasoning_effort use this value, while any
-    // client that sends its own still wins.
+    // Thinking effort and preserve_thinking are API-side request fields, so
+    // they cannot ride on the engine command line. Point the front-end at an
+    // overrides file with mode "default": requests that omit a field use these
+    // defaults, while any client that sends its own still wins.
     const std::string effort = lower_ascii(option_string(options, "halowin_reasoning_effort"));
+    std::string effort_value;
     if (!effort.empty()) {
-        std::string value = effort;
-        if (value == "high" || value == "max" || value == "ultra" || value == "ultracode" ||
-            value == "extreme") {
-            value = "xhigh";
-        } else if (value == "minimal") {
-            value = "low";
+        effort_value = effort;
+        if (effort_value == "high" || effort_value == "max" || effort_value == "ultra" ||
+            effort_value == "ultracode" || effort_value == "extreme") {
+            effort_value = "xhigh";
+        } else if (effort_value == "minimal") {
+            effort_value = "low";
         }
-        if (value != "off" && value != "low" && value != "medium" && value != "xhigh") {
+        if (effort_value != "off" && effort_value != "low" && effort_value != "medium" &&
+            effort_value != "xhigh") {
             throw std::runtime_error("halowin_reasoning_effort must be off, low, medium or xhigh");
         }
-        const fs::path overrides =
-            utils::path_from_utf8(workdir) / "data" / "api-overrides.lmes.json";
-        std::error_code ec;
-        fs::create_directories(overrides.parent_path(), ec);
-        std::ofstream f(overrides, std::ios::binary | std::ios::trunc);
-        f << "{\n  \"reasoning_effort\": {\"mode\": \"default\", \"value\": \"" << value
-          << "\"}\n}\n";
-        f.close();
-        if (!f) {
-            throw std::runtime_error("cannot write qwenox overrides file: " +
-                                     utils::path_to_utf8(overrides));
-        }
-        api_args.push_back("--overrides");
-        api_args.push_back(utils::path_to_utf8(overrides));
-        LOG(INFO, "HaloWin") << "Default reasoning effort: " << value << std::endl;
     }
+    const fs::path overrides =
+        utils::path_from_utf8(workdir) / "data" / "api-overrides.lmes.json";
+    std::error_code ec;
+    fs::create_directories(overrides.parent_path(), ec);
+    std::ofstream f(overrides, std::ios::binary | std::ios::trunc);
+    f << "{\n  \"preserve_thinking\": {\"mode\": \"default\", \"value\": true}";
+    if (!effort_value.empty()) {
+        f << ",\n  \"reasoning_effort\": {\"mode\": \"default\", \"value\": \"" << effort_value
+          << "\"}";
+    }
+    f << "\n}\n";
+    f.close();
+    if (!f) {
+        throw std::runtime_error("cannot write qwenox overrides file: " +
+                                 utils::path_to_utf8(overrides));
+    }
+    api_args.push_back("--overrides");
+    api_args.push_back(utils::path_to_utf8(overrides));
+    LOG(INFO, "HaloWin") << "Default preserve_thinking: true"
+                         << (effort_value.empty() ? "" : ", reasoning_effort: " + effort_value)
+                         << std::endl;
     for (const auto& arg : split_args(option_string(options, "halowin_args"))) {
         api_args.push_back(arg);
     }
