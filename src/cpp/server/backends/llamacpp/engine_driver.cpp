@@ -353,15 +353,20 @@ std::vector<std::string> build_gufo_args(const GufoLaunchSpec& spec) {
         throw std::invalid_argument("Invalid custom gufo arguments:\n" + validation_error);
     }
 
+    const std::vector<std::string> extra = lemon::utils::parse_custom_args(spec.extra_args);
+
     std::vector<std::string> args = {
         "serve",
         "--host", "127.0.0.1",
         "--port", std::to_string(spec.port),
-        // gufo defaults to an 8 MiB request body; conversations carrying base64
-        // images need more (its own Flash-Next recipe uses 32 MiB). A later
-        // --max-request-bytes in gufo_args overrides this.
-        "--max-request-bytes", "33554432",
     };
+    // gufo defaults to an 8 MiB request body; conversations carrying base64
+    // images need more (its own Flash-Next recipe uses 32 MiB). Since gufo
+    // v0.46.0 rejects repeated options under clap parsing, omit the default
+    // when gufo_args already sets --max-request-bytes.
+    if (!lemon::utils::custom_args_has_flag(extra, "--max-request-bytes")) {
+        args.insert(args.end(), {"--max-request-bytes", "33554432"});
+    }
     if (!spec.sessions.empty()) {
         args.insert(args.end(), {"--sessions", spec.sessions});
     }
@@ -384,15 +389,17 @@ std::vector<std::string> build_gufo_args(const GufoLaunchSpec& spec) {
             args.insert(args.end(), {flag, spec.draft_path});
         }
     }
-    if (!spec.think.empty()) {
+    if (!spec.think.empty() && !lemon::utils::custom_args_has_flag(extra, "--think")) {
         args.insert(args.end(), {"--think", spec.think});
     }
 
     // Explicitly preserve thinking across multi-turn conversations by default.
-    // Placed before extra_args so a user-supplied --preserve-thinking still wins.
-    args.insert(args.end(), {"--preserve-thinking", "on"});
+    // gufo v0.46.0 uses strict clap parsing and rejects repeated options, so
+    // omit the default when gufo_args already supplies --preserve-thinking.
+    if (!lemon::utils::custom_args_has_flag(extra, "--preserve-thinking")) {
+        args.insert(args.end(), {"--preserve-thinking", "on"});
+    }
 
-    const std::vector<std::string> extra = lemon::utils::parse_custom_args(spec.extra_args);
     args.insert(args.end(), extra.begin(), extra.end());
     return args;
 }

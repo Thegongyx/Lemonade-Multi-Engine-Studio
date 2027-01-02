@@ -148,6 +148,26 @@ int main() {
     expect(value_after(minimal_args, "--preserve-thinking") == "on",
            "minimal spec also defaults --preserve-thinking to on");
 
+    // gufo v0.46.0 uses strict clap parsing and rejects repeated options.
+    GufoLaunchSpec override_defaults = minimal;
+    override_defaults.think = "on";
+    override_defaults.extra_args =
+        "--preserve-thinking off --max-request-bytes 16777216 --think=off";
+    const std::vector<std::string> override_args = build_gufo_args(override_defaults);
+    auto count_flag = [](const std::vector<std::string>& argv, const std::string& flag) {
+        return std::count_if(argv.begin(), argv.end(), [&](const std::string& tok) {
+            return tok == flag || tok.rfind(flag + "=", 0) == 0;
+        });
+    };
+    expect(count_flag(override_args, "--preserve-thinking") == 1 &&
+               value_after(override_args, "--preserve-thinking") == "off",
+           "extra_args --preserve-thinking replaces default without duplication");
+    expect(count_flag(override_args, "--max-request-bytes") == 1 &&
+               value_after(override_args, "--max-request-bytes") == "16777216",
+           "extra_args --max-request-bytes replaces default without duplication");
+    expect(count_flag(override_args, "--think") == 1,
+           "extra_args --think=off replaces gufo_think without duplication");
+
     // --- reserved flags ----------------------------------------------------
     for (const char* flag : {"--port", "--host", "--model", "--served-model-name",
                              "--api-key", "--context", "--sessions"}) {
